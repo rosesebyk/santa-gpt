@@ -8,6 +8,7 @@ import {
   createStudioSoftboxEnv,
   disposeClonedIronManMaterials,
 } from '../game/loadIronMan';
+import { cloneKingThor, disposeClonedKingThorMaterials } from '../game/loadKingThor';
 
 interface HoloPauseOverlayProps {
   overlay: Exclude<GameOverlayState, 'none'>;
@@ -57,6 +58,7 @@ export function HoloPauseOverlay({
   const [weaponImgSrc, setWeaponImgSrc] = useState(HOLO_HEROES[hero].weaponImg);
   const [mjolnirReady, setMjolnirReady] = useState(false);
   const [ironManReady, setIronManReady] = useState(false);
+  const [kingThorReady, setKingThorReady] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const webglRef = useRef<HTMLCanvasElement | null>(null);
@@ -143,6 +145,7 @@ export function HoloPauseOverlay({
     let wRing: THREE.Mesh | null = null;
     let mjolnirGroup: THREE.Group | null = null;
     let ironManGroup: THREE.Group | null = null;
+    let kingThorGroup: THREE.Group | null = null;
     let envRT: THREE.WebGLRenderTarget | null = null;
     let unmounted = false;
     const disposables: { dispose: () => void }[] = [];
@@ -218,6 +221,22 @@ export function HoloPauseOverlay({
           stageGroup.add(group);
           ironManGroup = group;
           setIronManReady(true);
+        })
+        .catch(() => {
+          // Keep 2D fallback image if GLB fails
+        });
+
+      cloneKingThor(2.14)
+        .then((group) => {
+          if (unmounted) {
+            disposeClonedKingThorMaterials(group);
+            return;
+          }
+          group.position.set(0, 0.02, 0);
+          group.visible = previewHeroRef.current === 'thoran';
+          stageGroup.add(group);
+          kingThorGroup = group;
+          setKingThorReady(true);
         })
         .catch(() => {
           // Keep 2D fallback image if GLB fails
@@ -339,7 +358,10 @@ export function HoloPauseOverlay({
       if (renderer && scene && camera) {
         if (tickGroup) tickGroup.rotation.y = t * (0.2 + sb * 0.35);
         if (ringMid) ringMid.rotation.z = -t * 0.3;
-        if (wRing) wRing.rotation.z = t * 0.7;
+        if (wRing) {
+          wRing.visible = isThoran;
+          if (isThoran) wRing.rotation.z = t * 0.7;
+        }
         if (mjolnirGroup) {
           const show3d = isThoran && !weaponHiddenRef.current;
           mjolnirGroup.visible = show3d;
@@ -358,6 +380,15 @@ export function HoloPauseOverlay({
             ironManGroup.position.y = 0.02 + sb * 0.22 + hoverFloat;
             ironManGroup.rotation.x = sb * 0.14;
             ironManGroup.rotation.y = (1 - sb) * (t * 0.38 + mx * 0.25) + sb * 0.52;
+          }
+        }
+        if (kingThorGroup) {
+          kingThorGroup.visible = isThoran;
+          if (isThoran) {
+            const hoverFloat = Math.sin(t * 2.4) * 0.04 * sb + Math.sin(t * 1.8) * 0.015 * (1 - sb);
+            kingThorGroup.position.y = 0.02 + sb * 0.2 + hoverFloat;
+            kingThorGroup.rotation.x = sb * 0.1;
+            kingThorGroup.rotation.y = (1 - sb) * (t * 0.38 + mx * 0.25) - sb * 0.42;
           }
         }
         camera.updateMatrixWorld();
@@ -492,6 +523,10 @@ export function HoloPauseOverlay({
         disposeClonedIronManMaterials(ironManGroup);
         ironManGroup = null;
       }
+      if (kingThorGroup) {
+        disposeClonedKingThorMaterials(kingThorGroup);
+        kingThorGroup = null;
+      }
       envRT?.dispose();
       disposables.forEach((d) => d.dispose());
       renderer?.dispose();
@@ -504,11 +539,11 @@ export function HoloPauseOverlay({
     action: () => void
   ) => {
     if (projectileRef.current || bannerText) return;
-    const weaponEl = weaponWrapRef.current;
     const isThoran = previewHeroRef.current === 'thoran';
-    const showWeapon = weaponEl && window.getComputedStyle(weaponEl).display !== 'none';
+    const originEl = isThoran ? weaponWrapRef.current : charWrapRef.current;
+    const showOrigin = originEl && window.getComputedStyle(originEl).display !== 'none';
 
-    if (!btnEl || !showWeapon) {
+    if (!btnEl || !showOrigin) {
       setBannerText(label);
       actionTimerRef.current = window.setTimeout(() => {
         setBannerText(null);
@@ -518,14 +553,14 @@ export function HoloPauseOverlay({
     }
 
     setStance('windup');
-    const wRect = weaponEl.getBoundingClientRect();
+    const oRect = originEl.getBoundingClientRect();
     const bRect = btnEl.getBoundingClientRect();
     if (isThoran) setWeaponHidden(true);
 
     projectileRef.current = {
       hero: previewHeroRef.current,
-      sx: wRect.left + wRect.width * 0.5,
-      sy: wRect.top + wRect.height * 0.45,
+      sx: oRect.left + oRect.width * (isThoran ? 0.5 : 0.56),
+      sy: oRect.top + oRect.height * (isThoran ? 0.45 : 0.42),
       tx: bRect.left + bRect.width * 0.35,
       ty: bRect.top + bRect.height * 0.5,
       t: 0,
@@ -585,7 +620,16 @@ export function HoloPauseOverlay({
         <div
           ref={charWrapRef}
           className="absolute left-0 top-0 w-[300px] h-[300px] lg:w-[390px] lg:h-[390px] transition-opacity duration-200 will-change-transform"
-          style={{ opacity: previewHero === 'agni' && ironManReady ? 0 : 1 }}
+          style={{
+            opacity:
+              previewHero === 'thoran'
+                ? kingThorReady
+                  ? 0
+                  : 1
+                : ironManReady
+                  ? 0
+                  : 1,
+          }}
         >
           <div
             aria-hidden="true"
@@ -610,32 +654,38 @@ export function HoloPauseOverlay({
         <div
           ref={weaponWrapRef}
           className="absolute left-0 top-0 w-[132px] h-[132px] lg:w-[165px] lg:h-[165px] transition-opacity duration-150 will-change-transform"
-          style={{ opacity: weaponHidden ? 0 : 1 }}
+          style={{ opacity: weaponHidden || previewHero !== 'thoran' ? 0 : 1 }}
         >
-          <div
-            aria-hidden="true"
-            className={`absolute left-1/2 top-1/2 w-[140px] h-[140px] rounded-full border-2 pointer-events-none transition-opacity duration-200 ${
-              stance === 'windup' ? 'opacity-95 animate-holo-charge' : 'opacity-0 -translate-x-1/2 -translate-y-1/2 scale-60'
-            }`}
-            style={{
-              borderColor: heroData.accentBrightCss,
-              boxShadow: `0 0 24px ${heroData.glowRgba}, inset 0 0 18px ${heroData.glowRgba}`,
-            }}
-          />
-          <img
-            src={weaponImgSrc}
-            alt={heroData.weaponName}
-            onError={() => {
-              if (weaponImgSrc !== heroData.weaponFallbackImg) {
-                setWeaponImgSrc(heroData.weaponFallbackImg);
-              }
-            }}
-            className="w-full h-full object-contain holo-weapon-mask transition-opacity duration-150"
-            style={{
-              opacity: previewHero === 'thoran' && mjolnirReady ? 0 : 1,
-              filter: `contrast(1.14) brightness(1.22) saturate(1.15) drop-shadow(0 0 18px ${heroData.glowRgba})`,
-            }}
-          />
+          {previewHero === 'thoran' && (
+            <>
+              <div
+                aria-hidden="true"
+                className={`absolute left-1/2 top-1/2 w-[140px] h-[140px] rounded-full border-2 pointer-events-none transition-opacity duration-200 ${
+                  stance === 'windup'
+                    ? 'opacity-95 animate-holo-charge'
+                    : 'opacity-0 -translate-x-1/2 -translate-y-1/2 scale-60'
+                }`}
+                style={{
+                  borderColor: heroData.accentBrightCss,
+                  boxShadow: `0 0 24px ${heroData.glowRgba}, inset 0 0 18px ${heroData.glowRgba}`,
+                }}
+              />
+              <img
+                src={weaponImgSrc}
+                alt={heroData.weaponName}
+                onError={() => {
+                  if (weaponImgSrc !== heroData.weaponFallbackImg) {
+                    setWeaponImgSrc(heroData.weaponFallbackImg);
+                  }
+                }}
+                className="w-full h-full object-contain holo-weapon-mask transition-opacity duration-150"
+                style={{
+                  opacity: mjolnirReady ? 0 : 1,
+                  filter: `contrast(1.14) brightness(1.22) saturate(1.15) drop-shadow(0 0 18px ${heroData.glowRgba})`,
+                }}
+              />
+            </>
+          )}
         </div>
       </div>
 

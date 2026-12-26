@@ -9,6 +9,7 @@ import {
   createStudioSoftboxEnv,
   disposeClonedIronManMaterials,
 } from '../game/loadIronMan';
+import { cloneKingThor, disposeClonedKingThorMaterials } from '../game/loadKingThor';
 
 interface HeroSelectScreenProps {
   selectedHero: HeroId;
@@ -31,6 +32,7 @@ export function HeroSelectScreen({
   const [fading, setFading] = useState(false);
   const [mjolnirReady, setMjolnirReady] = useState(false);
   const [ironManReady, setIronManReady] = useState(false);
+  const [kingThorReady, setKingThorReady] = useState(false);
 
   const stageRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -112,6 +114,7 @@ export function HeroSelectScreen({
     let moteGeo: THREE.BufferGeometry | null = null;
     let mjolnirGroup: THREE.Group | null = null;
     let ironManGroup: THREE.Group | null = null;
+    let kingThorGroup: THREE.Group | null = null;
     let envRT: THREE.WebGLRenderTarget | null = null;
     let unmounted = false;
     const disposables: { dispose: () => void }[] = [];
@@ -186,6 +189,22 @@ export function HeroSelectScreen({
           stageGroup.add(group);
           ironManGroup = group;
           setIronManReady(true);
+        })
+        .catch(() => {
+          // Keep 2D fallback image if GLB fails
+        });
+
+      cloneKingThor(2.18)
+        .then((group) => {
+          if (unmounted) {
+            disposeClonedKingThorMaterials(group);
+            return;
+          }
+          group.position.set(0, 0.02, 0);
+          group.visible = selectedHeroRef.current === 'thoran';
+          stageGroup.add(group);
+          kingThorGroup = group;
+          setKingThorReady(true);
         })
         .catch(() => {
           // Keep 2D fallback image if GLB fails
@@ -345,7 +364,10 @@ export function HeroSelectScreen({
       if (renderer && scene && camera) {
         if (tickGroup) tickGroup.rotation.y = t * 0.18;
         if (ringMid) ringMid.rotation.z = -t * 0.25;
-        if (wRing) wRing.rotation.z = t * 0.7;
+        if (wRing) {
+          wRing.visible = selectedHeroRef.current === 'thoran';
+          if (wRing.visible) wRing.rotation.z = t * 0.7;
+        }
         if (mjolnirGroup) {
           mjolnirGroup.visible = selectedHeroRef.current === 'thoran';
           if (mjolnirGroup.visible) {
@@ -359,6 +381,13 @@ export function HeroSelectScreen({
           if (ironManGroup.visible) {
             ironManGroup.position.y = 0.02 + Math.sin(t * 1.9) * 0.025;
             ironManGroup.rotation.y = t * 0.42 + mx * 0.32;
+          }
+        }
+        if (kingThorGroup) {
+          kingThorGroup.visible = selectedHeroRef.current === 'thoran';
+          if (kingThorGroup.visible) {
+            kingThorGroup.position.y = 0.02 + Math.sin(t * 1.9) * 0.025;
+            kingThorGroup.rotation.y = t * 0.42 + mx * 0.32;
           }
         }
         if (moteGeo) {
@@ -426,6 +455,10 @@ export function HeroSelectScreen({
         disposeClonedIronManMaterials(ironManGroup);
         ironManGroup = null;
       }
+      if (kingThorGroup) {
+        disposeClonedKingThorMaterials(kingThorGroup);
+        kingThorGroup = null;
+      }
       envRT?.dispose();
       disposables.forEach((d) => d.dispose());
       renderer?.dispose();
@@ -476,7 +509,10 @@ export function HeroSelectScreen({
         <div
           ref={charWrapRef}
           className="absolute left-0 top-0 w-[300px] h-[300px] lg:w-[400px] lg:h-[400px] transition-opacity duration-200 will-change-transform"
-          style={{ opacity: fading || (!isThoran && ironManReady) ? 0 : 1 }}
+          style={{
+            opacity:
+              fading || (isThoran ? kingThorReady : ironManReady) ? 0 : 1,
+          }}
         >
           <div
             aria-hidden="true"
@@ -501,21 +537,23 @@ export function HeroSelectScreen({
         <div
           ref={weaponWrapRef}
           className="absolute left-0 top-0 w-[130px] h-[130px] lg:w-[168px] lg:h-[168px] transition-opacity duration-200 hidden md:block will-change-transform"
-          style={{ opacity: fading || (isThoran && mjolnirReady) ? 0 : 1 }}
+          style={{ opacity: fading || !isThoran || mjolnirReady ? 0 : 1 }}
         >
-          <img
-            src={weaponImgSrc}
-            alt={heroData.weaponName}
-            onError={() => {
-              if (weaponImgSrc !== heroData.weaponFallbackImg) {
-                setWeaponImgSrc(heroData.weaponFallbackImg);
-              }
-            }}
-            className="w-full h-full object-contain holo-weapon-mask"
-            style={{
-              filter: `contrast(1.14) brightness(1.20) saturate(1.12) drop-shadow(0 0 18px ${heroData.glowRgba})`,
-            }}
-          />
+          {isThoran && (
+            <img
+              src={weaponImgSrc}
+              alt={heroData.weaponName}
+              onError={() => {
+                if (weaponImgSrc !== heroData.weaponFallbackImg) {
+                  setWeaponImgSrc(heroData.weaponFallbackImg);
+                }
+              }}
+              className="w-full h-full object-contain holo-weapon-mask"
+              style={{
+                filter: `contrast(1.14) brightness(1.20) saturate(1.12) drop-shadow(0 0 18px ${heroData.glowRgba})`,
+              }}
+            />
+          )}
         </div>
 
         <div
