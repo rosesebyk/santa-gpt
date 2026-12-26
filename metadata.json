@@ -1,0 +1,6 @@
+{
+  "name": "Thoran & Agni: The Great Sock Disaster",
+  "description": "An interactive graphic novel prologue and playable 3D Christmas City adventure starring Thoran and Agni.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,282 @@
+@import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  /* Core accents */
+  --color-accent: #f43f5e;
+  --color-gold-spark: #f59e0b;
+
+  /* Light theme tokens */
+  --color-light-primary: #006a69;
+  --color-light-on-primary: #ffffff;
+  --color-light-primary-container: #0ea5a4;
+  --color-light-on-primary-container: #003333;
+  --color-light-secondary: #b90538;
+  --color-light-on-secondary: #ffffff;
+  --color-light-secondary-container: #dc2c4f;
+  --color-light-on-secondary-container: #fffbff;
+  --color-light-tertiary: #95491d;
+  --color-light-on-tertiary: #ffffff;
+  --color-light-tertiary-container: #d87d4d;
+  --color-light-on-tertiary-container: #511e00;
+  --color-light-error: #ba1a1a;
+  --color-light-on-error: #ffffff;
+  --color-light-error-container: #ffdad6;
+  --color-light-on-error-container: #93000a;
+  --color-light-background: #f7f9ff;
+  --color-light-on-background: #141c24;
+  --color-light-surface: #f7f9ff;
+  --color-light-surface-container-lowest: #ffffff;
+  --color-light-surface-container-low: #edf4ff;
+  --color-light-surface-container: #e7eefa;
+  --color-light-surface-container-high: #e1e9f4;
+  --color-light-on-surface: #141c24;
+  --color-light-on-surface-variant: #3d4949;
+  --color-light-outline: #6d7a79;
+  --color-light-outline-variant: #bcc9c8;
+
+  /* Dark theme tokens */
+  --color-dark-primary: #5ed9d7;
+  --color-dark-on-primary: #003736;
+  --color-dark-primary-container: #0ea5a4;
+  --color-dark-on-primary-container: #003333;
+  --color-dark-secondary: #ffb2b7;
+  --color-dark-on-secondary: #67001b;
+  --color-dark-secondary-container: #b50036;
+  --color-dark-on-secondary-container: #ffc2c4;
+  --color-dark-tertiary: #ffb692;
+  --color-dark-on-tertiary: #562000;
+  --color-dark-tertiary-container: #d87d4d;
+  --color-dark-on-tertiary-container: #511e00;
+  --color-dark-error: #ffb4ab;
+  --color-dark-on-error: #690005;
+  --color-dark-error-container: #93000a;
+  --color-dark-on-error-container: #ffdad6;
+  --color-dark-background: #0c141c;
+  --color-dark-on-background: #dbe3ef;
+  --color-dark-surface: #0c141c;
+  --color-dark-surface-container-lowest: #070f17;
+  --color-dark-surface-container-low: #141c24;
+  --color-dark-surface-container: #182029;
+  --color-dark-surface-container-high: #232b33;
+  --color-dark-on-surface: #dbe3ef;
+  --color-dark-on-surface-variant: #bcc9c8;
+  --color-dark-outline: #869393;
+  --color-dark-outline-variant: #3d4949;
+
+  /* Border radii */
+  --radius-sm: 6px;
+  --radius-DEFAULT: 12px;
+  --radius-md: 14px;
+  --radius-lg: 20px;
+  --radius-xl: 24px;
+  --radius-full: 9999px;
+
+  /* Spacing tokens */
+  --spacing-gutter-xs: 4px;
+  --spacing-gutter-sm: 8px;
+  --spacing-gutter-md: 16px;
+  --spacing-gutter-lg: 24px;
+  --spacing-gutter-xl: 32px;
+  --spacing-section: 48px;
+  --spacing-page-margin: 24px;
+
+  /* Font families */
+  --font-display: "Outfit", sans-serif;
+  --font-headline: "Outfit", sans-serif;
+  --font-title: "Nunito", sans-serif;
+  --font-body: "Nunito", sans-serif;
+  --font-label: "Nunito", sans-serif;
+  --font-mono: "Space Mono", monospace;
+
+  /* Font sizes */
+  --text-display-lg: 48px;
+  --text-display-lg--line-height: 54px;
+  --text-display-lg--letter-spacing: -0.5px;
+  --text-display-lg--font-weight: 800;
+
+  --text-display-lg-mobile: 32px;
+  --text-display-lg-mobile--line-height: 38px;
+  --text-display-lg-mobile--letter-spacing: -0.25px;
+  --text-display-lg-mobile--font-weight: 800;
+
+  --text-headline-lg: 34px;
+  --text-headline-lg--line-height: 40px;
+  --text-headline-lg--letter-spacing: -0.25px;
+  --text-headline-lg--font-weight: 700;
+
+  --text-headline-lg-mobile: 24px;
+  --text-headline-lg-mobile--line-height: 30px;
+  --text-headline-lg-mobile--letter-spacing: 0px;
+  --text-headline-lg-mobile--font-weight: 700;
+
+  --text-title-lg: 22px;
+  --text-title-lg--line-height: 28px;
+  --text-title-lg--font-weight: 700;
+
+  --text-title-md: 18px;
+  --text-title-md--line-height: 24px;
+  --text-title-md--font-weight: 700;
+
+  --text-body-md: 15px;
+  --text-body-md--line-height: 22px;
+  --text-body-md--font-weight: 600;
+
+  --text-label-lg: 14px;
+  --text-label-lg--line-height: 20px;
+  --text-label-lg--letter-spacing: 0.25px;
+  --text-label-lg--font-weight: 700;
+
+  --text-label-sm: 12px;
+  --text-label-sm--line-height: 16px;
+  --text-label-sm--letter-spacing: 0.5px;
+  --text-label-sm--font-weight: 700;
+
+  /* Transition durations */
+  --transition-duration-state-change: 120ms;
+  --transition-duration-surface-enter: 240ms;
+  --transition-duration-surface-exit: 160ms;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
+    background-color: #070f17;
+    color: #dbe3ef;
+  }
+
+  button:not(:disabled) {
+    cursor: pointer;
+  }
+}
+
+@keyframes screen-fade-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes damage-flash {
+  0% {
+    opacity: 0.45;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+
+.animate-screen-in {
+  animation: screen-fade-in 240ms cubic-bezier(0.2, 0, 0, 1) both;
+}
+
+  .animate-damage-flash {
+  animation: damage-flash 320ms ease-out forwards;
+}
+
+/* Holographic Tron UI System */
+.font-orbitron {
+  font-family: "Orbitron", sans-serif;
+}
+
+.font-rajdhani {
+  font-family: "Rajdhani", -apple-system, BlinkMacSystemFont, sans-serif;
+}
+
+.holo-theme-cyan {
+  --holo-accent: #4deeea;
+  --holo-accent-bright: #7df9ff;
+  --holo-accent-dim: rgba(77, 238, 234, 0.38);
+  --holo-accent-bg: rgba(4, 16, 30, 0.88);
+  --holo-accent-glow: rgba(77, 238, 234, 0.45);
+  --holo-glow-core: rgba(77, 238, 234, 0.44);
+  --holo-glow-mid: rgba(25, 115, 175, 0.22);
+}
+
+.holo-theme-amber {
+  --holo-accent: #fbbf24;
+  --holo-accent-bright: #fde68a;
+  --holo-accent-dim: rgba(251, 191, 36, 0.42);
+  --holo-accent-bg: rgba(24, 14, 10, 0.88);
+  --holo-accent-glow: rgba(251, 191, 36, 0.44);
+  --holo-glow-core: rgba(251, 191, 36, 0.42);
+  --holo-glow-mid: rgba(220, 68, 30, 0.22);
+}
+
+.holo-clip-slant-sm {
+  clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+}
+
+.holo-clip-slant {
+  clip-path: polygon(14px 0, 100% 0, calc(100% - 14px) 100%, 0 100%);
+}
+
+.holo-clip-slant-lg {
+  clip-path: polygon(16px 0, 100% 0, calc(100% - 16px) 100%, 0 100%);
+}
+
+.holo-clip-stats {
+  clip-path: polygon(0 0, calc(100% - 18px) 0, 100% 18px, 100% 100%, 14px 100%, 0 calc(100% - 14px));
+}
+
+.holo-clip-panel {
+  clip-path: polygon(18px 0, 100% 0, 100% calc(100% - 18px), calc(100% - 18px) 100%, 0 100%, 0 18px);
+}
+
+.holo-clip-dock {
+  clip-path: polygon(14px 0, calc(100% - 14px) 0, 100% 100%, 0 100%);
+}
+
+.holo-clip-bar {
+  clip-path: polygon(4px 0, 100% 0, calc(100% - 4px) 100%, 0 100%);
+}
+
+.holo-scanlines {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    rgba(77, 238, 234, 0.03) 0px,
+    rgba(77, 238, 234, 0.03) 1px,
+    transparent 1px,
+    transparent 4px
+  );
+}
+
+.holo-char-mask {
+  -webkit-mask-image: radial-gradient(ellipse 46% 52% at 50% 48%, #000 76%, rgba(0, 0, 0, 0.65) 88%, transparent 99%);
+  mask-image: radial-gradient(ellipse 46% 52% at 50% 48%, #000 76%, rgba(0, 0, 0, 0.65) 88%, transparent 99%);
+}
+
+.holo-weapon-mask {
+  -webkit-mask-image: radial-gradient(circle at 50% 50%, #000 42%, rgba(0, 0, 0, 0.4) 62%, transparent 80%);
+  mask-image: radial-gradient(circle at 50% 50%, #000 42%, rgba(0, 0, 0, 0.4) 62%, transparent 80%);
+}
+
+@keyframes holo-charge-pulse {
+  from {
+    transform: translate(-50%, -50%) scale(0.95);
+    opacity: 0.72;
+  }
+  to {
+    transform: translate(-50%, -50%) scale(1.16);
+    opacity: 1;
+  }
+}
+
+.animate-holo-charge {
+  animation: holo-charge-pulse 0.7s ease-in-out infinite alternate;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-screen-in,
+  .animate-damage-flash,
+  .animate-holo-charge {
+    animation: none;
+  }
+}
