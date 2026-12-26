@@ -1,0 +1,578 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Three.js Realistic Sock Monster — Game-Ready 3D</title>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700;800&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #100c12;
+      color: #ffe4e6;
+      font-family: 'Rajdhani', sans-serif;
+      user-select: none;
+    }
+    #viewport {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(circle at 52% 45%, #2a1820 0%, #15101a 55%, #09080d 100%);
+    }
+    #webgl-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+    .hud-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 18px 22px;
+    }
+    .top-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .title-card {
+      padding: 10px 18px;
+      background: rgba(24, 10, 16, 0.82);
+      border: 1px solid rgba(244, 63, 94, 0.5);
+      clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+      backdrop-filter: blur(8px);
+    }
+    .eyebrow {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 9.5px;
+      letter-spacing: 0.2em;
+      color: #fb7185;
+    }
+    .title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      color: #fff1f2;
+      margin-top: 2px;
+    }
+    .controls-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      pointer-events: auto;
+    }
+    .hud-btn {
+      appearance: none;
+      cursor: pointer;
+      padding: 7px 12px;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      white-space: nowrap;
+      color: #fecdd3;
+      background: rgba(24, 10, 16, 0.84);
+      border: 1px solid rgba(244, 63, 94, 0.45);
+      clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+      transition: all 0.18s ease;
+    }
+    .hud-btn:hover {
+      background: rgba(90, 18, 34, 0.9);
+      border-color: #fda4af;
+      color: #ffffff;
+    }
+    .hud-btn.active {
+      background: rgba(244, 63, 94, 0.34);
+      border-color: #fda4af;
+      color: #ffffff;
+      box-shadow: 0 0 14px rgba(244, 63, 94, 0.45);
+    }
+    .bottom-hint {
+      align-self: center;
+      padding: 6px 18px;
+      background: rgba(24, 10, 16, 0.78);
+      border: 1px solid rgba(244, 63, 94, 0.32);
+      clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 100%, 0 100%);
+      font-family: 'Orbitron', sans-serif;
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      color: rgba(255, 228, 230, 0.85);
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+  <div id="viewport">
+    <canvas id="webgl-canvas"></canvas>
+
+    <div class="hud-overlay">
+      <div class="top-row">
+        <div class="title-card">
+          <div class="eyebrow">REALISTIC PBR &bull; ENEMY UNIT</div>
+          <div class="title">SOCK MONSTER (3D)</div>
+        </div>
+
+        <div class="controls-row">
+          <button class="hud-btn active" id="btn-orbit">360&deg; INSPECT</button>
+          <button class="hud-btn" id="btn-hop">HOP &amp; CHASE</button>
+          <button class="hud-btn" id="btn-snarl">SNARL ATTACK</button>
+          <button class="hud-btn active" id="btn-spin">AUTO ROTATE</button>
+        </div>
+      </div>
+
+      <div class="bottom-hint">
+        360&deg; INSPECT MODE &bull; DRAG TO ORBIT &bull; SCROLL TO ZOOM &bull; EXPORT-READY FOR AI STUDIO
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const container = document.getElementById('viewport');
+      const canvas = document.getElementById('webgl-canvas');
+      const w = container.clientWidth || 960;
+      const h = container.clientHeight || 640;
+
+      const scene = new THREE.Scene();
+      const camera = new THREE.PerspectiveCamera(40, w / h, 0.05, 50);
+      camera.position.set(1.25, 1.15, 2.35);
+
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setSize(w, h);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.05;
+
+      // Studio PMREM Environment Map
+      const pmremGenerator = new THREE.PMREMGenerator(renderer);
+      pmremGenerator.compileEquirectangularShader();
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0x100c14);
+      const addSoftbox = (color, bw, bh, pos) => {
+        const box = new THREE.Mesh(
+          new THREE.PlaneGeometry(bw, bh),
+          new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })
+        );
+        box.position.copy(pos);
+        box.lookAt(0, 0, 0);
+        envScene.add(box);
+      };
+      addSoftbox(0xfff1f2, 10, 10, new THREE.Vector3(0, 10, 2));
+      addSoftbox(0xfecdd3, 8, 10, new THREE.Vector3(8, 4, 7));
+      addSoftbox(0xbae6fd, 8, 10, new THREE.Vector3(-8, 3, 6));
+      addSoftbox(0xfb7185, 8, 6, new THREE.Vector3(0, 4, -9));
+      const envRT = pmremGenerator.fromScene(envScene, 0.04);
+      scene.environment = envRT.texture;
+      pmremGenerator.dispose();
+
+      const controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      controls.target.set(0, 0.65, 0);
+      controls.update();
+
+      // Lighting
+      scene.add(new THREE.HemisphereLight(0xffe4e6, 0x16121e, 0.65));
+      const keyLight = new THREE.DirectionalLight(0xfff5f5, 1.25);
+      keyLight.position.set(2.8, 3.8, 3.0);
+      keyLight.castShadow = true;
+      scene.add(keyLight);
+
+      const fillLight = new THREE.DirectionalLight(0x7dd3fc, 0.55);
+      fillLight.position.set(-2.6, 1.4, 2.2);
+      scene.add(fillLight);
+
+      const rimLight = new THREE.DirectionalLight(0xf43f5e, 0.95);
+      rimLight.position.set(-0.4, 2.2, -3.0);
+      scene.add(rimLight);
+
+      // Threat Pedestal
+      const pedestalGroup = new THREE.Group();
+      const ring1 = new THREE.Mesh(
+        new THREE.RingGeometry(0.68, 0.72, 64),
+        new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide, transparent: true, opacity: 0.75 })
+      );
+      ring1.rotation.x = -Math.PI / 2;
+      pedestalGroup.add(ring1);
+
+      const ring2 = new THREE.Mesh(
+        new THREE.RingGeometry(0.50, 0.52, 64),
+        new THREE.MeshBasicMaterial({ color: 0xfbbf24, side: THREE.DoubleSide, transparent: true, opacity: 0.5 })
+      );
+      ring2.rotation.x = -Math.PI / 2;
+      ring2.position.y = 0.005;
+      pedestalGroup.add(ring2);
+
+      const disc = new THREE.Mesh(
+        new THREE.CircleGeometry(0.68, 64),
+        new THREE.MeshBasicMaterial({ color: 0xf43f5e, transparent: true, opacity: 0.08, side: THREE.DoubleSide })
+      );
+      disc.rotation.x = -Math.PI / 2;
+      disc.position.y = -0.002;
+      pedestalGroup.add(disc);
+      scene.add(pedestalGroup);
+
+      // Procedural Knit Wool Textures (Albedo + Bump + Roughness)
+      function createKnitTextures(isRibbedCuff) {
+        const size = 512;
+        const colCanvas = document.createElement('canvas');
+        colCanvas.width = size;
+        colCanvas.height = size;
+        const cctx = colCanvas.getContext('2d');
+
+        const bmpCanvas = document.createElement('canvas');
+        bmpCanvas.width = size;
+        bmpCanvas.height = size;
+        const bctx = bmpCanvas.getContext('2d');
+
+        cctx.fillStyle = '#26282e';
+        cctx.fillRect(0, 0, size, size);
+        bctx.fillStyle = '#606060';
+        bctx.fillRect(0, 0, size, size);
+
+        const cols = isRibbedCuff ? 48 : 36;
+        const rows = isRibbedCuff ? 40 : 52;
+        const cw = size / cols;
+        const rh = size / rows;
+
+        for (let r = 0; r < rows; r++) {
+          for (let c = 0; c < cols; c++) {
+            const band = Math.floor(c / 4) % 2;
+            const isRed = !isRibbedCuff && band === 1 && c > 3 && c < cols - 3;
+            const x = c * cw;
+            const y = r * rh;
+            const jitter = (Math.sin(c * 13.7 + r * 7.3) * 0.5 + 0.5) * 18 - 9;
+
+            if (isRed) {
+              const rr = Math.min(255, Math.max(92, 146 + jitter));
+              const gg = Math.max(14, 24 + jitter * 0.25);
+              const bb = Math.max(16, 28 + jitter * 0.25);
+              cctx.fillStyle = `rgb(${rr|0},${gg|0},${bb|0})`;
+            } else {
+              const v = Math.max(18, 36 + jitter * 0.7);
+              cctx.fillStyle = `rgb(${v|0},${(v+2)|0},${(v+5)|0})`;
+            }
+
+            if (isRibbedCuff) {
+              const ribBright = (c % 2 === 0) ? 1.12 : 0.68;
+              bctx.fillStyle = (c % 2 === 0) ? '#e5e5e5' : '#404040';
+              bctx.fillRect(x + 1, y + 1, cw - 2, rh - 1);
+              cctx.fillRect(x, y, cw, rh);
+              if (ribBright < 1) {
+                cctx.fillStyle = 'rgba(0,0,0,0.32)';
+                cctx.fillRect(x, y, cw, rh);
+              }
+            } else {
+              cctx.fillRect(x, y, cw + 0.5, rh + 0.5);
+              bctx.fillStyle = '#d4d4d4';
+              bctx.beginPath();
+              bctx.moveTo(x + cw * 0.15, y + rh * 0.1);
+              bctx.lineTo(x + cw * 0.5, y + rh * 0.85);
+              bctx.lineTo(x + cw * 0.85, y + rh * 0.1);
+              bctx.lineWidth = Math.max(1.5, cw * 0.22);
+              bctx.strokeStyle = '#dcdcdc';
+              bctx.stroke();
+            }
+          }
+        }
+
+        const map = new THREE.CanvasTexture(colCanvas);
+        map.encoding = THREE.sRGBEncoding;
+        map.wrapS = map.wrapT = THREE.RepeatWrapping;
+        map.repeat.set(2, 2);
+
+        const bump = new THREE.CanvasTexture(bmpCanvas);
+        bump.wrapS = bump.wrapT = THREE.RepeatWrapping;
+        bump.repeat.set(2, 2);
+
+        return { map, bump };
+      }
+
+      const bodyKnit = createKnitTextures(false);
+      const cuffKnit = createKnitTextures(true);
+
+      const sockBodyMat = new THREE.MeshStandardMaterial({
+        map: bodyKnit.map,
+        bumpMap: bodyKnit.bump,
+        bumpScale: 0.024,
+        roughness: 0.95,
+        metalness: 0.02,
+        envMapIntensity: 0.22,
+      });
+
+      const cuffMat = new THREE.MeshStandardMaterial({
+        map: cuffKnit.map,
+        bumpMap: cuffKnit.bump,
+        bumpScale: 0.030,
+        roughness: 0.96,
+        metalness: 0.02,
+        envMapIntensity: 0.20,
+      });
+
+      const darkWoolMat = new THREE.MeshStandardMaterial({
+        color: 0x1e2026,
+        bumpMap: bodyKnit.bump,
+        bumpScale: 0.022,
+        roughness: 0.96,
+        metalness: 0.02,
+        envMapIntensity: 0.18,
+      });
+
+      const chromeMat = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        roughness: 0.15,
+        metalness: 0.95,
+        envMapIntensity: 1.5,
+      });
+
+      const leatherMat = new THREE.MeshStandardMaterial({
+        color: 0x171416,
+        roughness: 0.55,
+        metalness: 0.15,
+        envMapIntensity: 0.45,
+      });
+
+      // Build Sock Monster
+      const monsterRoot = new THREE.Group();
+      scene.add(monsterRoot);
+
+      // Curved sock spine (foot -> heel -> ankle -> calf)
+      const spineCurve = new THREE.CatmullRomCurve3([
+        new THREE.Vector3(0.0, 0.17, 0.38),   // Toe tip
+        new THREE.Vector3(0.0, 0.18, 0.16),   // Mid-foot
+        new THREE.Vector3(0.0, 0.24, -0.06),  // Heel bend
+        new THREE.Vector3(0.0, 0.54, -0.08),  // Ankle / Face
+        new THREE.Vector3(0.0, 0.88, -0.03),  // Upper leg
+        new THREE.Vector3(0.0, 1.15, 0.02),   // Cuff base
+      ]);
+
+      const tubeGeo = new THREE.TubeGeometry(spineCurve, 48, 0.205, 32, false);
+      const sockMesh = new THREE.Mesh(tubeGeo, sockBodyMat);
+      sockMesh.castShadow = true;
+      sockMesh.receiveShadow = true;
+      monsterRoot.add(sockMesh);
+
+      // Smoothly rounded Toe & Heel caps matching the tube radius
+      const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.205, 28, 22), darkWoolMat);
+      toeCap.position.set(0, 0.17, 0.38);
+      toeCap.scale.set(1.0, 0.94, 1.12);
+      toeCap.castShadow = true;
+      monsterRoot.add(toeCap);
+
+      const heelPatch = new THREE.Mesh(new THREE.SphereGeometry(0.212, 24, 18), darkWoolMat);
+      heelPatch.position.set(0, 0.22, -0.09);
+      heelPatch.scale.set(1.0, 0.96, 1.06);
+      heelPatch.castShadow = true;
+      monsterRoot.add(heelPatch);
+
+      // Ribbed Folded Cuff at Top
+      const cuffGroup = new THREE.Group();
+      cuffGroup.position.set(0, 1.14, 0.02);
+      cuffGroup.rotation.x = 0.14;
+      const cuffOuter = new THREE.Mesh(new THREE.CylinderGeometry(0.235, 0.228, 0.26, 32, 1, false), cuffMat);
+      cuffOuter.castShadow = true;
+      const cuffRim = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.028, 12, 32), cuffMat);
+      cuffRim.rotation.x = Math.PI / 2;
+      cuffRim.position.y = 0.13;
+      const cuffHole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.18, 0.18, 0.06, 24),
+        new THREE.MeshBasicMaterial({ color: 0x09080c })
+      );
+      cuffHole.position.y = 0.11;
+      cuffGroup.add(cuffOuter, cuffRim, cuffHole);
+
+      // Studded Punk Strap around Cuff
+      const strap = new THREE.Mesh(new THREE.CylinderGeometry(0.242, 0.242, 0.048, 32), leatherMat);
+      strap.position.y = -0.07;
+      cuffGroup.add(strap);
+      for (let i = 0; i < 12; i++) {
+        const ang = (i / 12) * Math.PI * 2;
+        const stud = new THREE.Mesh(new THREE.ConeGeometry(0.016, 0.026, 4), chromeMat);
+        stud.position.set(Math.sin(ang) * 0.252, -0.07, Math.cos(ang) * 0.252);
+        stud.rotation.x = Math.PI / 2;
+        stud.rotation.z = -ang;
+        cuffGroup.add(stud);
+      }
+
+      // Chrome Safety Pin on Cuff
+      const pinGroup = new THREE.Group();
+      pinGroup.position.set(0.17, 0.03, 0.175);
+      pinGroup.rotation.set(0.05, 0.68, -0.22);
+      const pinBar1 = new THREE.Mesh(new THREE.CylinderGeometry(0.006, 0.006, 0.16, 8), chromeMat);
+      const pinBar2 = new THREE.Mesh(new THREE.CylinderGeometry(0.005, 0.005, 0.15, 8), chromeMat);
+      pinBar2.position.set(0.022, 0, 0);
+      const pinCoil = new THREE.Mesh(new THREE.TorusGeometry(0.012, 0.005, 8, 16), chromeMat);
+      pinCoil.position.set(0.011, 0.08, 0);
+      const pinClasp = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.026, 0.018), chromeMat);
+      pinClasp.position.set(0.011, -0.078, 0);
+      pinGroup.add(pinBar1, pinBar2, pinCoil, pinClasp);
+      cuffGroup.add(pinGroup);
+
+      monsterRoot.add(cuffGroup);
+
+      // Face Group (Eyes + Angry Brows + Jagged Stitched Mouth)
+      const faceGroup = new THREE.Group();
+      faceGroup.position.set(0, 0.78, 0.185);
+      monsterRoot.add(faceGroup);
+
+      const eyeWhiteMat = new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.15, metalness: 0.05 });
+      const irisMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.2, metalness: 0.1 });
+      const pupilMat = new THREE.MeshBasicMaterial({ color: 0x09090b });
+
+      function createEye(xSign) {
+        const eg = new THREE.Group();
+        eg.position.set(xSign * 0.082, 0.05, 0.01);
+        const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.054, 20, 16), eyeWhiteMat);
+        sclera.scale.set(1.0, 0.85, 0.75);
+        const iris = new THREE.Mesh(new THREE.SphereGeometry(0.032, 16, 14), irisMat);
+        iris.position.set(-xSign * 0.006, -0.004, 0.028);
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.018, 14, 12), pupilMat);
+        pupil.position.set(-xSign * 0.008, -0.004, 0.044);
+        const glint = new THREE.Mesh(
+          new THREE.SphereGeometry(0.006, 8, 8),
+          new THREE.MeshBasicMaterial({ color: 0xffffff })
+        );
+        glint.position.set(-xSign * 0.016, 0.008, 0.053);
+        eg.add(sclera, iris, pupil, glint);
+        return eg;
+      }
+
+      const eyeL = createEye(-1);
+      const eyeR = createEye(1);
+      faceGroup.add(eyeL, eyeR);
+
+      // Furrowed Knit Eyebrows (rounded capsules)
+      const browGeo = new THREE.SphereGeometry(0.026, 14, 12);
+      const browL = new THREE.Mesh(browGeo, darkWoolMat);
+      browL.scale.set(2.4, 0.85, 1.15);
+      browL.position.set(-0.08, 0.095, 0.025);
+      browL.rotation.z = -0.26;
+      const browR = new THREE.Mesh(browGeo, darkWoolMat);
+      browR.scale.set(2.4, 0.85, 1.15);
+      browR.position.set(0.08, 0.095, 0.025);
+      browR.rotation.z = 0.26;
+      faceGroup.add(browL, browR);
+
+      // Jagged Stitched Mouth
+      const mouthGroup = new THREE.Group();
+      mouthGroup.position.set(0, -0.085, 0.018);
+      const mouthSlit = new THREE.Mesh(
+        new THREE.BoxGeometry(0.22, 0.028, 0.03),
+        new THREE.MeshBasicMaterial({ color: 0x090608 })
+      );
+      mouthGroup.add(mouthSlit);
+
+      const stitchMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.65, metalness: 0.2 });
+      for (let i = -4; i <= 4; i++) {
+        const st = new THREE.Mesh(new THREE.CylinderGeometry(0.004, 0.004, 0.044, 6), stitchMat);
+        st.position.set(i * 0.023, 0, 0.016);
+        st.rotation.z = (i % 2 === 0 ? 0.42 : -0.42);
+        mouthGroup.add(st);
+      }
+      faceGroup.add(mouthGroup);
+
+      // Snarl Glow Light
+      const snarlLight = new THREE.PointLight(0xf43f5e, 0, 2.5);
+      snarlLight.position.set(0, 0.8, 0.45);
+      monsterRoot.add(snarlLight);
+
+      document.getElementById('viewport').classList.add('glb-ready');
+
+      let hopMode = false;
+      let autoSpin = true;
+      let snarlTime = -1;
+
+      document.getElementById('btn-orbit').addEventListener('click', function () {
+        hopMode = false;
+        this.classList.add('active');
+        document.getElementById('btn-hop').classList.remove('active');
+        camera.position.set(1.25, 1.15, 2.35);
+        controls.target.set(0, 0.65, 0);
+        controls.update();
+      });
+
+      document.getElementById('btn-hop').addEventListener('click', function () {
+        hopMode = true;
+        this.classList.add('active');
+        document.getElementById('btn-orbit').classList.remove('active');
+      });
+
+      document.getElementById('btn-snarl').addEventListener('click', () => {
+        snarlTime = 0;
+      });
+
+      document.getElementById('btn-spin').addEventListener('click', function () {
+        autoSpin = !autoSpin;
+        this.classList.toggle('active', autoSpin);
+      });
+
+      window.addEventListener('resize', () => {
+        const nw = container.clientWidth || 960;
+        const nh = container.clientHeight || 640;
+        camera.aspect = nw / nh;
+        camera.updateProjectionMatrix();
+        renderer.setSize(nw, nh);
+      });
+
+      const clock = new THREE.Clock();
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.05);
+        const t = clock.elapsedTime;
+
+        if (autoSpin) {
+          monsterRoot.rotation.y += dt * 0.5;
+        }
+
+        if (hopMode) {
+          const hop = Math.abs(Math.sin(t * 5.0));
+          monsterRoot.position.y = hop * 0.24;
+          const squash = 1.0 + (hop < 0.15 ? 0.12 : -0.04 * hop);
+          monsterRoot.scale.set(squash, 2.0 - squash, squash);
+          monsterRoot.rotation.x = Math.sin(t * 5.0) * 0.12;
+        } else {
+          monsterRoot.position.y = 0;
+          monsterRoot.scale.set(1, 1, 1);
+          monsterRoot.rotation.x = 0;
+        }
+
+        if (snarlTime >= 0) {
+          snarlTime += dt * 2.4;
+          if (snarlTime >= 1) {
+            snarlTime = -1;
+            snarlLight.intensity = 0;
+            mouthGroup.scale.set(1, 1, 1);
+            browL.rotation.z = -0.26;
+            browR.rotation.z = 0.26;
+          } else {
+            const p = Math.sin(snarlTime * Math.PI);
+            mouthGroup.scale.set(1 + p * 0.15, 1 + p * 1.4, 1);
+            browL.rotation.z = -0.26 - p * 0.2;
+            browR.rotation.z = 0.26 + p * 0.2;
+            snarlLight.intensity = 2.6 * p;
+          }
+        }
+
+        ring1.rotation.z = t * 0.35;
+        ring2.rotation.z = -t * 0.55;
+
+        controls.update();
+        renderer.render(scene, camera);
+      }
+      animate();
+    })();
+  </script>
+</body>
+</html>

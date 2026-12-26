@@ -1,0 +1,745 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Three.js Irumbu Man Repulsor Gauntlet Viewmodel</title>
+  <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700;800&family=Rajdhani:wght@500;600;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #090a0c;
+      color: #fff3e0;
+      font-family: 'Rajdhani', sans-serif;
+      user-select: none;
+    }
+
+    #viewport {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      background: radial-gradient(circle at 46% 44%, #181a1f 0%, #0d0e11 58%, #060709 100%);
+    }
+
+    #webgl-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    .hud-overlay {
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      padding: 18px 22px;
+    }
+
+    .top-row {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .title-card {
+      padding: 10px 18px;
+      background: rgba(14, 10, 10, 0.78);
+      border: 1px solid rgba(251, 191, 36, 0.42);
+      clip-path: polygon(10px 0, 100% 0, calc(100% - 10px) 100%, 0 100%);
+      backdrop-filter: blur(8px);
+    }
+
+    .eyebrow {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 9.5px;
+      letter-spacing: 0.2em;
+      color: #fbbf24;
+    }
+
+    .title {
+      font-family: 'Orbitron', sans-serif;
+      font-size: 16px;
+      font-weight: 800;
+      letter-spacing: 0.1em;
+      color: #fffbeb;
+      margin-top: 2px;
+    }
+
+    .controls-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      pointer-events: auto;
+      flex-wrap: nowrap;
+      justify-content: flex-end;
+    }
+
+    .hud-btn {
+      appearance: none;
+      cursor: pointer;
+      padding: 7px 11px;
+      font-family: 'Orbitron', sans-serif;
+      font-size: 9.5px;
+      font-weight: 700;
+      letter-spacing: 0.1em;
+      white-space: nowrap;
+      color: #fde68a;
+      background: rgba(20, 14, 12, 0.84);
+      border: 1px solid rgba(251, 191, 36, 0.42);
+      clip-path: polygon(8px 0, 100% 0, calc(100% - 8px) 100%, 0 100%);
+      transition: all 0.18s ease;
+    }
+
+    .hud-btn:hover {
+      background: rgba(120, 53, 15, 0.88);
+      border-color: #fcd34d;
+      color: #ffffff;
+    }
+
+    .hud-btn.active {
+      background: rgba(245, 158, 11, 0.32);
+      border-color: #fcd34d;
+      color: #ffffff;
+      box-shadow: 0 0 14px rgba(251, 191, 36, 0.42);
+    }
+
+    .hud-btn.cyan-accent {
+      border-color: rgba(77, 238, 234, 0.48);
+      color: #bff6ff;
+    }
+
+    .hud-btn.cyan-accent:hover {
+      background: rgba(18, 56, 92, 0.9);
+      border-color: #7df9ff;
+    }
+
+    .hud-btn.cyan-accent.active {
+      background: rgba(34, 184, 207, 0.34);
+      border-color: #7df9ff;
+      box-shadow: 0 0 14px rgba(77, 238, 234, 0.45);
+    }
+
+    .bottom-hint {
+      align-self: center;
+      padding: 6px 18px;
+      background: rgba(14, 10, 10, 0.76);
+      border: 1px solid rgba(251, 191, 36, 0.28);
+      clip-path: polygon(10px 0, calc(100% - 10px) 0, 100% 100%, 0 100%);
+      font-family: 'Orbitron', sans-serif;
+      font-size: 10px;
+      letter-spacing: 0.14em;
+      color: rgba(254, 243, 199, 0.8);
+    }
+  </style>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+</head>
+<body>
+  <div id="viewport">
+    <canvas id="webgl-canvas"></canvas>
+
+    <div class="hud-overlay">
+      <div class="top-row">
+        <div class="title-card">
+          <div class="eyebrow">GAME-READY THREE.JS VIEWMODEL</div>
+          <div class="title">IRUMBU MAN REPULSOR GAUNTLET</div>
+        </div>
+
+        <div class="controls-row">
+          <button class="hud-btn active" id="btn-fps">FIRST-PERSON VIEW</button>
+          <button class="hud-btn" id="btn-orbit">360&deg; INSPECT</button>
+          <button class="hud-btn cyan-accent" id="btn-fire">FIRE REPULSOR</button>
+          <button class="hud-btn" id="btn-overcharge">OVERCHARGE CORE</button>
+        </div>
+      </div>
+
+      <div class="bottom-hint" id="bottom-hint">
+        FIRST-PERSON VIEWMODEL POSE &bull; CLICK "FIRE REPULSOR" OR SWITCH TO "360&deg; INSPECT" TO DRAG &amp; ROTATE
+      </div>
+    </div>
+  </div>
+
+  <script>
+    (function () {
+      const container = document.getElementById('viewport');
+      const canvas = document.getElementById('webgl-canvas');
+      const w = container.clientWidth || 960;
+      const h = container.clientHeight || 640;
+
+      const scene = new THREE.Scene();
+
+      const camera = new THREE.PerspectiveCamera(42, w / h, 0.04, 50);
+      camera.position.set(-0.22, -0.02, 1.05);
+
+      const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+      renderer.setSize(w, h);
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      renderer.outputEncoding = THREE.sRGBEncoding;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 0.78;
+
+      // High-contrast dark studio PMREM reflection environment for candy-crimson clearcoat highlights
+      const pmrem = new THREE.PMREMGenerator(renderer);
+      const envScene = new THREE.Scene();
+      envScene.background = new THREE.Color(0x010102);
+
+      const topStrip = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.45), new THREE.MeshBasicMaterial({ color: 0xffe0d0, side: THREE.DoubleSide }));
+      topStrip.position.set(-2.2, 4.5, 1.2);
+      topStrip.lookAt(0, 0, 0);
+      envScene.add(topStrip);
+
+      const leftStrip = new THREE.Mesh(new THREE.PlaneGeometry(0.6, 2.6), new THREE.MeshBasicMaterial({ color: 0xff9e80, side: THREE.DoubleSide }));
+      leftStrip.position.set(-4.8, 1.4, 0.8);
+      leftStrip.lookAt(0, 0, 0);
+      envScene.add(leftStrip);
+
+      const rimStrip = new THREE.Mesh(new THREE.PlaneGeometry(2.6, 0.45), new THREE.MeshBasicMaterial({ color: 0xff5232, side: THREE.DoubleSide }));
+      rimStrip.position.set(-1.5, 2.8, -4.5);
+      rimStrip.lookAt(0, 0, 0);
+      envScene.add(rimStrip);
+
+      const envRT = pmrem.fromScene(envScene, 0.03);
+      scene.environment = envRT.texture;
+      pmrem.dispose();
+
+      const controls = new THREE.OrbitControls(camera, renderer.domElement);
+      controls.enableDamping = true;
+      controls.dampingFactor = 0.08;
+      controls.target.set(-0.04, 0.14, 0.05);
+      controls.enabled = false;
+
+      // Dramatic rim + raking key lighting matching reference
+      const hemi = new THREE.HemisphereLight(0x1e293b, 0x020203, 0.10);
+      scene.add(hemi);
+
+      const keyLight = new THREE.DirectionalLight(0xffd2b8, 0.78);
+      keyLight.position.set(-3.4, 3.2, 0.9);
+      keyLight.castShadow = true;
+      scene.add(keyLight);
+
+      const fillLight = new THREE.DirectionalLight(0x7c1d12, 0.18);
+      fillLight.position.set(2.5, 0.4, 1.2);
+      scene.add(fillLight);
+
+      const rimLight = new THREE.DirectionalLight(0xffffff, 1.25);
+      rimLight.position.set(-2.4, 2.6, -2.6);
+      scene.add(rimLight);
+
+      // Helper: beveled hexagonal armor plate geometry
+      function createBeveledPlate(w, h, d, bevel = 0.008) {
+        const hw = w * 0.5 - bevel;
+        const hh = h * 0.5 - bevel;
+        const shape = new THREE.Shape();
+        shape.moveTo(-hw * 0.85, -hh);
+        shape.lineTo(hw * 0.85, -hh);
+        shape.lineTo(hw, -hh * 0.45);
+        shape.lineTo(hw, hh * 0.45);
+        shape.lineTo(hw * 0.85, hh);
+        shape.lineTo(-hw * 0.85, hh);
+        shape.lineTo(-hw, hh * 0.45);
+        shape.lineTo(-hw, -hh * 0.45);
+        shape.closePath();
+
+        const geom = new THREE.ExtrudeGeometry(shape, {
+          depth: Math.max(0.004, d - bevel * 2),
+          bevelEnabled: true,
+          bevelSegments: 2,
+          steps: 1,
+          bevelSize: bevel,
+          bevelThickness: bevel
+        });
+        geom.center();
+        return geom;
+      }
+
+      // Helper: faceted tapered finger phalanx
+      function createFingerSegment(w, h, d) {
+        const geom = createBeveledPlate(w, h, d, Math.min(w, d) * 0.22);
+        return geom;
+      }
+
+      // -----------------------------------------------------------
+      // Reusable Three.js Viewmodel Builder: buildIrumbuManGauntletViewmodel()
+      // -----------------------------------------------------------
+      function buildIrumbuManGauntletViewmodel() {
+        const root = new THREE.Group();
+
+        // Deep Dark Candy-Crimson Clearcoat PBR Material
+        const crimsonCoatMat = new THREE.MeshPhysicalMaterial({
+          color: 0x3a0104,
+          metalness: 0.78,
+          roughness: 0.22,
+          clearcoat: 0.55,
+          clearcoatRoughness: 0.14,
+          reflectivity: 0.9
+        });
+
+        const crimsonDeepMat = new THREE.MeshPhysicalMaterial({
+          color: 0x1e0002,
+          metalness: 0.76,
+          roughness: 0.26,
+          clearcoat: 0.45,
+          clearcoatRoughness: 0.18
+        });
+
+        const goldAccentMat = new THREE.MeshPhysicalMaterial({
+          color: 0x9a7122,
+          metalness: 0.90,
+          roughness: 0.20,
+          clearcoat: 0.85,
+          clearcoatRoughness: 0.12
+        });
+
+        const darkJointMat = new THREE.MeshStandardMaterial({
+          color: 0x15171c,
+          metalness: 0.72,
+          roughness: 0.42
+        });
+
+        const cyanGlowMat = new THREE.MeshStandardMaterial({
+          color: 0x00e5ff,
+          emissive: 0x00b8d4,
+          emissiveIntensity: 0.4,
+          roughness: 0.15,
+          metalness: 0.1
+        });
+
+        const emberGlowMat = new THREE.MeshStandardMaterial({
+          color: 0xff6d00,
+          emissive: 0xff4500,
+          emissiveIntensity: 0.5,
+          roughness: 0.15,
+          metalness: 0.1
+        });
+
+        // ==============================
+        // 1. SHOULDER & UPPER ARM (FOREGROUND SWEEP)
+        // ==============================
+        const armAssembly = new THREE.Group();
+
+        // Upper arm + shoulder pauldron sweeping from bottom-left
+        const shoulderGroup = new THREE.Group();
+        shoulderGroup.position.set(-0.26, -0.34, 0.22);
+        shoulderGroup.rotation.set(0.32, 0.28, -0.52);
+
+        const shoulderCore = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.115, 0.135, 0.34, 12),
+          darkJointMat
+        );
+        shoulderGroup.add(shoulderCore);
+
+        const shoulderPauldron = new THREE.Mesh(
+          createBeveledPlate(0.28, 0.26, 0.18, 0.022),
+          crimsonCoatMat
+        );
+        shoulderPauldron.position.set(-0.02, 0.08, 0.04);
+        shoulderGroup.add(shoulderPauldron);
+
+        const bicepPlate = new THREE.Mesh(
+          createBeveledPlate(0.22, 0.22, 0.16, 0.018),
+          crimsonDeepMat
+        );
+        bicepPlate.position.set(0.03, -0.05, 0.02);
+        shoulderGroup.add(bicepPlate);
+
+        const bicepGoldTrim = new THREE.Mesh(
+          createBeveledPlate(0.16, 0.06, 0.165, 0.01),
+          goldAccentMat
+        );
+        bicepGoldTrim.position.set(0.02, 0.0, 0.025);
+        shoulderGroup.add(bicepGoldTrim);
+
+        armAssembly.add(shoulderGroup);
+
+        // ==============================
+        // 2. SCULPTED FOREARM BRACER & ELBOW
+        // ==============================
+        const forearmGroup = new THREE.Group();
+        forearmGroup.position.set(-0.04, -0.09, 0.06);
+        forearmGroup.rotation.set(-0.78, 0.10, -0.14);
+
+        // Inner mechanical forearm cylinder
+        const forearmCore = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.076, 0.102, 0.34, 14),
+          darkJointMat
+        );
+        forearmGroup.add(forearmCore);
+
+        // Main dorsal curved crimson bracer shell (facing camera +Z in FPS view)
+        const dorsalBracer = new THREE.Mesh(
+          createBeveledPlate(0.228, 0.29, 0.135, 0.024),
+          crimsonCoatMat
+        );
+        dorsalBracer.position.set(0, 0.005, 0.048);
+        forearmGroup.add(dorsalBracer);
+
+        // Raised upper forearm shield plate with small recessed dark port (matches screenshot)
+        const upperShield = new THREE.Mesh(
+          createBeveledPlate(0.192, 0.185, 0.072, 0.020),
+          crimsonCoatMat
+        );
+        upperShield.position.set(0, 0.045, 0.088);
+        upperShield.rotation.x = -0.08;
+        forearmGroup.add(upperShield);
+
+        const dorsalPort = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.008, 0.008, 0.006, 12),
+          darkJointMat
+        );
+        dorsalPort.rotation.x = Math.PI / 2;
+        dorsalPort.position.set(0.022, 0.055, 0.120);
+        forearmGroup.add(dorsalPort);
+
+        // Side crimson armor flanges
+        [-0.104, 0.104].forEach((sx, i) => {
+          const sideFlange = new THREE.Mesh(
+            createBeveledPlate(0.050, 0.26, 0.14, 0.012),
+            i === 0 ? crimsonDeepMat : crimsonCoatMat
+          );
+          sideFlange.position.set(sx, -0.01, 0.01);
+          sideFlange.rotation.y = i === 0 ? -0.35 : 0.35;
+          forearmGroup.add(sideFlange);
+        });
+
+        // Subtle dark crimson underside bracer (away from camera)
+        const underBracer = new THREE.Mesh(
+          createBeveledPlate(0.15, 0.24, 0.06, 0.012),
+          crimsonDeepMat
+        );
+        underBracer.position.set(0, -0.02, -0.072);
+        forearmGroup.add(underBracer);
+
+        // ==============================
+        // 3. WRIST & DORSAL HAND GAUNTLET
+        // ==============================
+        const handGroup = new THREE.Group();
+        handGroup.position.set(0, 0.195, 0.02);
+        handGroup.rotation.set(0.76, 0.04, 0.06);
+
+        // Dark articulated wrist collar
+        const wristJoint = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.076, 0.088, 0.055, 14),
+          darkJointMat
+        );
+        wristJoint.position.set(0, -0.045, 0);
+        handGroup.add(wristJoint);
+
+        // Segmented dorsal wrist cuff plates (3 overlapping ridges facing camera +Z)
+        for (let r = 0; r < 3; r++) {
+          const ridge = new THREE.Mesh(
+            createBeveledPlate(0.148 - r * 0.008, 0.024, 0.068, 0.006),
+            crimsonCoatMat
+          );
+          ridge.position.set(0, -0.025 + r * 0.022, 0.014);
+          handGroup.add(ridge);
+        }
+
+        // Main palm/hand chassis
+        const handCore = new THREE.Mesh(
+          createBeveledPlate(0.168, 0.135, 0.056, 0.012),
+          darkJointMat
+        );
+        handCore.position.set(0, 0.065, 0);
+        handGroup.add(handCore);
+
+        // Faceted dorsal hand plates (4 radiating plates leading to knuckles, facing camera +Z)
+        const dorsalSpecs = [
+          { x: -0.052, w: 0.044, rotZ: 0.14 },
+          { x: -0.018, w: 0.044, rotZ: 0.04 },
+          { x:  0.018, w: 0.044, rotZ: -0.04 },
+          { x:  0.054, w: 0.044, rotZ: -0.14 }
+        ];
+        dorsalSpecs.forEach((ds) => {
+          const plate = new THREE.Mesh(
+            createBeveledPlate(ds.w, 0.115, 0.032, 0.007),
+            crimsonCoatMat
+          );
+          plate.position.set(ds.x, 0.068, 0.022);
+          plate.rotation.z = ds.rotZ;
+          handGroup.add(plate);
+        });
+
+        // Palm-side crimson armor + Repulsor Core (facing forward -Z, visible in 360° Inspect)
+        const palmPlate = new THREE.Mesh(
+          createBeveledPlate(0.164, 0.128, 0.024, 0.008),
+          crimsonDeepMat
+        );
+        palmPlate.position.set(0, 0.065, -0.022);
+        handGroup.add(palmPlate);
+
+        const repulsorGroup = new THREE.Group();
+        repulsorGroup.position.set(0, 0.065, -0.036);
+        repulsorGroup.rotation.y = Math.PI;
+
+        const outerBezel = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.006, 10, 24), goldAccentMat);
+        repulsorGroup.add(outerBezel);
+
+        for (let i = 0; i < 4; i++) {
+          const arc = new THREE.Mesh(
+            new THREE.TorusGeometry(0.033, 0.0035, 8, 12, Math.PI * 0.36),
+            cyanGlowMat
+          );
+          arc.rotation.z = i * (Math.PI / 2) + 0.16;
+          arc.position.z = 0.003;
+          repulsorGroup.add(arc);
+        }
+
+        const coreDisc = new THREE.Mesh(new THREE.CircleGeometry(0.020, 20), emberGlowMat);
+        coreDisc.position.z = 0.004;
+        repulsorGroup.add(coreDisc);
+        handGroup.add(repulsorGroup);
+
+        const repulsorLight = new THREE.PointLight(0x38bdf8, 0.25, 2.2);
+        repulsorLight.position.set(0, 0.065, -0.18);
+        handGroup.add(repulsorLight);
+
+        // ==============================
+        // 4. 5 FACETED, SPLAYED FINGERS (THUMB LEFT, 4 FINGERS UP)
+        // ==============================
+        const fingerJoints = [];
+        // Left-to-right from dorsal FPS view: Index (leftmost), Middle, Ring, Pinky (rightmost)
+        const fingerSpecs = [
+          { x: -0.062, y: 0.132, len: [0.056, 0.044, 0.036], w: 0.036, splay: 0.22 },   // Index
+          { x: -0.020, y: 0.138, len: [0.062, 0.048, 0.038], w: 0.038, splay: 0.05 },   // Middle
+          { x:  0.024, y: 0.134, len: [0.056, 0.044, 0.035], w: 0.036, splay: -0.14 },  // Ring
+          { x:  0.066, y: 0.124, len: [0.046, 0.036, 0.028], w: 0.032, splay: -0.34 }   // Pinky
+        ];
+
+        fingerSpecs.forEach((spec) => {
+          const basePivot = new THREE.Group();
+          basePivot.position.set(spec.x, spec.y, -0.002);
+          basePivot.rotation.z = spec.splay;
+
+          const j1 = new THREE.Mesh(new THREE.CylinderGeometry(spec.w * 0.36, spec.w * 0.36, spec.w * 0.85, 10), darkJointMat);
+          j1.rotation.z = Math.PI / 2;
+          basePivot.add(j1);
+
+          const seg1 = new THREE.Mesh(createFingerSegment(spec.w, spec.len[0], spec.w * 0.92), crimsonCoatMat);
+          seg1.position.y = spec.len[0] * 0.5;
+          basePivot.add(seg1);
+
+          const midPivot = new THREE.Group();
+          midPivot.position.y = spec.len[0];
+          const j2 = new THREE.Mesh(new THREE.CylinderGeometry(spec.w * 0.32, spec.w * 0.32, spec.w * 0.78, 10), darkJointMat);
+          j2.rotation.z = Math.PI / 2;
+          midPivot.add(j2);
+
+          const seg2 = new THREE.Mesh(createFingerSegment(spec.w * 0.92, spec.len[1], spec.w * 0.86), crimsonCoatMat);
+          seg2.position.y = spec.len[1] * 0.5;
+          midPivot.add(seg2);
+
+          const tipPivot = new THREE.Group();
+          tipPivot.position.y = spec.len[1];
+          const j3 = new THREE.Mesh(new THREE.CylinderGeometry(spec.w * 0.28, spec.w * 0.28, spec.w * 0.72, 10), darkJointMat);
+          j3.rotation.z = Math.PI / 2;
+          tipPivot.add(j3);
+
+          const seg3 = new THREE.Mesh(createFingerSegment(spec.w * 0.84, spec.len[2], spec.w * 0.78), crimsonCoatMat);
+          seg3.position.y = spec.len[2] * 0.5;
+          tipPivot.add(seg3);
+
+          midPivot.add(tipPivot);
+          basePivot.add(midPivot);
+          handGroup.add(basePivot);
+
+          fingerJoints.push({ basePivot, midPivot, tipPivot });
+        });
+
+        // Thumb on the LEFT side (matching screenshot!)
+        const thumbBase = new THREE.Group();
+        thumbBase.position.set(-0.088, 0.042, 0.006);
+        thumbBase.rotation.set(0.08, 0.22, 0.82);
+
+        const thumbSaddle = new THREE.Mesh(createFingerSegment(0.044, 0.056, 0.042), crimsonCoatMat);
+        thumbSaddle.position.y = 0.022;
+        thumbBase.add(thumbSaddle);
+
+        const thumbMid = new THREE.Group();
+        thumbMid.position.y = 0.050;
+        const tj1 = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, 0.032, 10), darkJointMat);
+        tj1.rotation.z = Math.PI / 2;
+        thumbMid.add(tj1);
+
+        const thumbSeg1 = new THREE.Mesh(createFingerSegment(0.038, 0.048, 0.036), crimsonCoatMat);
+        thumbSeg1.position.y = 0.024;
+        thumbMid.add(thumbSeg1);
+
+        const thumbTip = new THREE.Group();
+        thumbTip.position.y = 0.048;
+        const tj2 = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.012, 0.028, 10), darkJointMat);
+        tj2.rotation.z = Math.PI / 2;
+        thumbTip.add(tj2);
+
+        const thumbSeg2 = new THREE.Mesh(createFingerSegment(0.034, 0.038, 0.032), crimsonCoatMat);
+        thumbSeg2.position.y = 0.019;
+        thumbTip.add(thumbSeg2);
+
+        thumbMid.add(thumbTip);
+        thumbBase.add(thumbMid);
+        handGroup.add(thumbBase);
+
+        forearmGroup.add(handGroup);
+        armAssembly.add(forearmGroup);
+        root.add(armAssembly);
+
+        // ==============================
+        // 5. REPULSOR BLAST VFX (FORWARD FROM PALM)
+        // ==============================
+        const blastGroup = new THREE.Group();
+        blastGroup.position.set(0, 0.065, 0.06);
+        blastGroup.visible = false;
+
+        const shockRing = new THREE.Mesh(
+          new THREE.TorusGeometry(0.065, 0.008, 10, 28),
+          new THREE.MeshBasicMaterial({ color: 0x7df9ff, transparent: true, opacity: 0.9 })
+        );
+        blastGroup.add(shockRing);
+
+        const blastCore = new THREE.Mesh(
+          new THREE.SphereGeometry(0.045, 16, 16),
+          new THREE.MeshBasicMaterial({ color: 0xffd27d, transparent: true, opacity: 0.95 })
+        );
+        blastGroup.add(blastCore);
+
+        handGroup.add(blastGroup);
+
+        return {
+          root,
+          handGroup,
+          forearmGroup,
+          fingerJoints,
+          thumbBase,
+          thumbMid,
+          thumbTip,
+          cyanGlowMat,
+          emberGlowMat,
+          repulsorLight,
+          blastGroup,
+          shockRing,
+          blastCore
+        };
+      }
+
+      const vm = buildIrumbuManGauntletViewmodel();
+      scene.add(vm.root);
+
+      // Pose & interaction state
+      let mode = 'fps'; // 'fps' | 'orbit'
+      let overchargeOn = false;
+      let fireTime = -1;
+
+      function setMode(next) {
+        mode = next;
+        document.getElementById('btn-fps').classList.toggle('active', next === 'fps');
+        document.getElementById('btn-orbit').classList.toggle('active', next === 'orbit');
+        if (next === 'fps') {
+          controls.enabled = false;
+          camera.position.set(-0.08, 0.02, 0.88);
+          controls.target.set(-0.02, 0.08, 0.0);
+          camera.lookAt(-0.02, 0.08, 0.0);
+          document.getElementById('bottom-hint').innerHTML =
+            'FIRST-PERSON VIEWMODEL POSE &bull; CLICK "FIRE REPULSOR" OR SWITCH TO "360&deg; INSPECT" TO DRAG &amp; ROTATE';
+        } else {
+          controls.enabled = true;
+          camera.position.set(0.55, 0.25, 1.12);
+          controls.target.set(-0.05, 0.02, 0.04);
+          controls.update();
+          document.getElementById('bottom-hint').innerHTML =
+            '360&deg; INSPECT MODE &bull; DRAG TO ORBIT &bull; SCROLL TO ZOOM';
+        }
+      }
+
+      document.getElementById('btn-fps').addEventListener('click', () => setMode('fps'));
+      document.getElementById('btn-orbit').addEventListener('click', () => setMode('orbit'));
+      document.getElementById('btn-fire').addEventListener('click', () => {
+        fireTime = 0;
+      });
+      document.getElementById('btn-overcharge').addEventListener('click', function () {
+        overchargeOn = !overchargeOn;
+        this.classList.toggle('active', overchargeOn);
+      });
+
+      window.addEventListener('resize', () => {
+        const nw = container.clientWidth || 960;
+        const nh = container.clientHeight || 640;
+        camera.aspect = nw / nh;
+        camera.updateProjectionMatrix();
+        renderer.setSize(nw, nh);
+      });
+
+      const clock = new THREE.Clock();
+      function animate() {
+        requestAnimationFrame(animate);
+        const dt = Math.min(clock.getDelta(), 0.05);
+        const t = clock.elapsedTime;
+
+        // Splayed ready fingers (slight natural curve)
+        let curl = 0.08 + Math.sin(t * 1.8) * 0.02;
+        let recoilZ = 0;
+        let recoilPitch = 0;
+        let flare = 0;
+
+        if (fireTime >= 0) {
+          fireTime += dt * 2.4;
+          if (fireTime >= 1) {
+            fireTime = -1;
+            vm.blastGroup.visible = false;
+          } else {
+            const p = fireTime;
+            const pulse = Math.sin(p * Math.PI);
+            curl = 0.08 - pulse * 0.22;
+            recoilZ = pulse * 0.14;
+            recoilPitch = pulse * 0.20;
+            flare = pulse * 3.2;
+
+            vm.blastGroup.visible = true;
+            vm.blastGroup.position.z = -0.06 - p * 1.5;
+            const s = 1 + p * 3.4;
+            vm.shockRing.scale.set(s, s, 1);
+            vm.shockRing.material.opacity = Math.max(0, 1 - p * 1.15);
+            vm.blastCore.scale.setScalar(Math.max(0.2, 1.3 - p));
+            vm.blastCore.material.opacity = Math.max(0, 1 - p * 1.1);
+          }
+        }
+
+        vm.fingerJoints.forEach((fj, idx) => {
+          const offset = idx * 0.015;
+          fj.basePivot.rotation.x = curl + offset;
+          fj.midPivot.rotation.x = (curl + 0.08) * 1.1;
+          fj.tipPivot.rotation.x = (curl + 0.06) * 0.9;
+        });
+        vm.thumbMid.rotation.x = curl * 0.5;
+        vm.thumbTip.rotation.x = curl * 0.4;
+
+        const chargeBase = overchargeOn ? 2.2 + Math.sin(t * 7.5) * 0.45 : 0.45;
+        vm.cyanGlowMat.emissiveIntensity = chargeBase + flare;
+        vm.emberGlowMat.emissiveIntensity = chargeBase * 1.2 + flare * 1.3;
+        vm.repulsorLight.intensity = (overchargeOn ? 1.8 : 0.25) + flare * 1.8;
+
+        if (mode === 'fps') {
+          const bobY = Math.sin(t * 1.9) * 0.008;
+          vm.root.position.set(0.0, -0.02 + bobY, 0.0 + recoilZ);
+          vm.root.rotation.set(-recoilPitch, 0.0, 0.0);
+        } else {
+          vm.root.position.set(0, 0, 0);
+          vm.root.rotation.set(0, 0, 0);
+          controls.update();
+        }
+
+        renderer.render(scene, camera);
+      }
+
+      setMode('fps');
+      animate();
+    })();
+  </script>
+</body>
+</html>

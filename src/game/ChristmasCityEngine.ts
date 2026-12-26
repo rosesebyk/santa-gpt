@@ -11,6 +11,11 @@ import {
   cloneMjolnir,
   disposeClonedMjolnirMaterials,
 } from './loadMjolnir';
+import { createRealisticSockMonster } from './createSockMonsterMesh';
+import {
+  createIrumbuGauntletViewmodel,
+  type IrumbuGauntletParts,
+} from './createIrumbuGauntletViewmodel';
 import {
   createAlertIconTexture,
   createAwningTexture,
@@ -43,9 +48,11 @@ interface BoxCollider {
 
 interface SockMonster {
   mesh: THREE.Group;
+  bodyRoot: THREE.Group;
   bodyMat: THREE.MeshStandardMaterial;
-  armL: THREE.Object3D;
-  armR: THREE.Object3D;
+  mouthGroup: THREE.Group;
+  browL: THREE.Mesh;
+  browR: THREE.Mesh;
   baseColor: number;
   homeX: number;
   homeZ: number;
@@ -53,6 +60,7 @@ interface SockMonster {
   maxHp: number;
   attackCd: number;
   hitFlash: number;
+  snarlTime: number;
   dead: boolean;
   patrolAngle: number;
   hopPhase: number;
@@ -361,6 +369,8 @@ export class ChristmasCityEngine {
   private mjolnirVmModel: THREE.Group | null = null;
   private mjolnirVmHeadCenter = new THREE.Vector3(0, 0.49, 0);
   private mjolnirProjTemplate: THREE.Group | null = null;
+  private irumbuParts: IrumbuGauntletParts | null = null;
+  private irumbuFireTime = -1;
   private treeStar: THREE.Group | null = null;
   private twinkleLights: Array<{ mat: THREE.MeshBasicMaterial; base: THREE.Color }> = [];
   private chimneyTops: THREE.Vector3[] = [];
@@ -4703,6 +4713,8 @@ export class ChristmasCityEngine {
     this.vmLight = handLight;
 
     if (isThoran) {
+      this.irumbuParts = null;
+      this.irumbuFireTime = -1;
       // THORAN: Custom armored steel gauntlet hand & riveted forearm + Mjolnir GLB
       const thoranRig = new THREE.Group();
       thoranRig.position.set(0.02, 0.06, -0.02);
@@ -4787,116 +4799,13 @@ export class ChristmasCityEngine {
     } else {
       this.vmHammerSlot = null;
       this.vmHammerFallback = null;
-      // IRIMBU MAN: Crimson, bronze, and gold articulated Solar-Core Gauntlet MK.IV
-      const crimsonMat = new THREE.MeshStandardMaterial({
-        color: 0x9f1239,
-        metalness: 0.85,
-        roughness: 0.2,
-      });
-      const goldMat = new THREE.MeshStandardMaterial({
-        color: 0xeab308,
-        metalness: 0.92,
-        roughness: 0.16,
-      });
-      const bronzeMat = new THREE.MeshStandardMaterial({
-        color: 0x9a3412,
-        metalness: 0.82,
-        roughness: 0.24,
-      });
-      const coreGlowMat = new THREE.MeshBasicMaterial({ color: 0xfef9c3 });
-
-      // Tapered armored crimson forearm
-      const forearm = new THREE.Mesh(new THREE.BoxGeometry(0.15, 0.135, 0.46), crimsonMat);
-      forearm.position.set(0.01, -0.08, 0.16);
-      vm.add(forearm);
-
-      // Gold armor ridge & bronze side plates
-      const ridge = new THREE.Mesh(new THREE.BoxGeometry(0.095, 0.032, 0.38), goldMat);
-      ridge.position.set(0.01, -0.002, 0.14);
-      vm.add(ridge);
-      [-0.08, 0.08].forEach((sx) => {
-        const panel = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.09, 0.32), bronzeMat);
-        panel.position.set(0.01 + sx, -0.075, 0.14);
-        vm.add(panel);
-      });
-
-      // Glowing amber energy vents along wrist
-      [-0.02, 0.04].forEach((vz) => {
-        const vent = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.018, 0.018), coreGlowMat);
-        vent.position.set(0.01, -0.02, vz);
-        vm.add(vent);
-      });
-
-      // Angled open-palm repulsor gauntlet hand
-      const hand = new THREE.Group();
-      hand.position.set(0.01, -0.03, -0.1);
-      hand.rotation.x = -0.35;
-
-      const palmPlate = new THREE.Mesh(new THREE.BoxGeometry(0.145, 0.14, 0.055), goldMat);
-      hand.add(palmPlate);
-      const backPlate = new THREE.Mesh(new THREE.BoxGeometry(0.155, 0.145, 0.035), crimsonMat);
-      backPlate.position.z = 0.04;
-      hand.add(backPlate);
-
-      // 4 articulated splayed armored fingers (2 segments each)
-      for (let i = 0; i < 4; i++) {
-        const fg = new THREE.Group();
-        fg.position.set(-0.054 + i * 0.036, 0.072, 0.01);
-        fg.rotation.z = (1.5 - i) * 0.08;
-        fg.rotation.x = 0.18;
-        const seg1 = new THREE.Mesh(new THREE.BoxGeometry(0.026, 0.052, 0.028), crimsonMat);
-        seg1.position.y = 0.025;
-        const seg2 = new THREE.Mesh(new THREE.BoxGeometry(0.022, 0.042, 0.024), goldMat);
-        seg2.position.set(0, 0.068, -0.006);
-        seg2.rotation.x = 0.28;
-        fg.add(seg1, seg2);
-        hand.add(fg);
-      }
-
-      // Articulated armored thumb
-      const thumb = new THREE.Group();
-      thumb.position.set(-0.082, 0.005, 0.0);
-      thumb.rotation.z = 0.72;
-      const t1 = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.05, 0.03), crimsonMat);
-      t1.position.y = 0.025;
-      const t2 = new THREE.Mesh(new THREE.BoxGeometry(0.025, 0.04, 0.025), goldMat);
-      t2.position.y = 0.065;
-      thumb.add(t1, t2);
-      hand.add(thumb);
-
-      // Recessed Solar-Core Palm Repulsor Emitter + spinning iris ring
-      const bezel = new THREE.Mesh(new THREE.TorusGeometry(0.046, 0.011, 8, 20), bronzeMat);
-      bezel.position.z = -0.032;
-      hand.add(bezel);
-
-      const core = new THREE.Mesh(new THREE.CircleGeometry(0.038, 18), coreGlowMat);
-      core.rotation.y = Math.PI;
-      core.position.z = -0.035;
-      hand.add(core);
-
-      const irisGroup = new THREE.Group();
-      irisGroup.position.z = -0.042;
-      const irisRing = new THREE.Mesh(
-        new THREE.TorusGeometry(0.058, 0.005, 6, 18),
-        new THREE.MeshBasicMaterial({ color: 0xfbbf24, transparent: true, opacity: 0.9 })
-      );
-      irisGroup.add(irisRing);
-
-      const halo = new THREE.Sprite(
-        new THREE.SpriteMaterial({
-          map: this.haloTex,
-          transparent: true,
-          depthWrite: false,
-          blending: THREE.AdditiveBlending,
-          opacity: 0.78,
-        })
-      );
-      halo.scale.set(0.32, 0.32, 1);
-      irisGroup.add(halo);
-      hand.add(irisGroup);
-      this.vmGlowRing = irisGroup;
-
-      vm.add(hand);
+      // IRUMBU MAN: Sculpted beveled-plate candy-crimson & gold Repulsor Gauntlet viewmodel
+      const parts = createIrumbuGauntletViewmodel();
+      parts.root.position.set(-0.24, 0.14, 0.04);
+      parts.root.scale.setScalar(0.95);
+      this.irumbuParts = parts;
+      this.irumbuFireTime = -1;
+      vm.add(parts.root);
     }
 
     vm.position.set(0.36, -0.3, -0.56);
@@ -4958,111 +4867,18 @@ export class ChristmasCityEngine {
     this.enemies = [];
 
     ENEMY_COORDS.forEach(([sx, sz], i) => {
-      const g = new THREE.Group();
       const isRed = i % 2 === 0;
       const baseColor = isRed ? 0xe11d48 : 0x0d9488;
-      const sockTex = isRed ? this.sockTexRed : this.sockTexTeal;
-      const bodyMat = new THREE.MeshStandardMaterial({
-        map: sockTex,
-        roughness: 0.82,
-        metalness: 0.04,
-      });
-      const cuffMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.92 });
-      const toeMat = new THREE.MeshStandardMaterial({
-        color: isRed ? 0x15803d : 0xfbbf24,
-        roughness: 0.86,
-      });
-
-      // Grounded shadow decal
-      const shadow = new THREE.Mesh(
-        new THREE.PlaneGeometry(1.75, 1.75),
-        new THREE.MeshBasicMaterial({ map: this.shadowTex, transparent: true, depthWrite: false })
-      );
-      shadow.rotation.x = -Math.PI / 2;
-      shadow.position.y = 0.04;
-      g.add(shadow);
-
-      // True L-shaped knitted sock body: rounded protruding foot + tall shaft
-      const shaft = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.52, 1.55, 14), bodyMat);
-      shaft.position.y = 0.98;
-      shaft.castShadow = true;
-      g.add(shaft);
-
-      const heel = new THREE.Mesh(new THREE.SphereGeometry(0.5, 12, 12), toeMat);
-      heel.position.set(0, 0.36, -0.14);
-      heel.scale.set(0.95, 0.8, 1.0);
-      g.add(heel);
-
-      const foot = new THREE.Mesh(new THREE.CapsuleGeometry(0.42, 0.65, 6, 12), bodyMat);
-      foot.rotation.x = Math.PI / 2;
-      foot.position.set(0, 0.36, 0.36);
-      foot.castShadow = true;
-      g.add(foot);
-
-      const toeCap = new THREE.Mesh(new THREE.SphereGeometry(0.425, 12, 12), toeMat);
-      toeCap.position.set(0, 0.36, 0.72);
-      g.add(toeCap);
-
-      // Thick fluffy ribbed cuff + rear pom-pom
-      const cuff = new THREE.Mesh(new THREE.TorusGeometry(0.46, 0.16, 8, 16), cuffMat);
-      cuff.rotation.x = Math.PI / 2;
-      cuff.position.y = 1.74;
-      cuff.castShadow = true;
-      g.add(cuff);
-      const pom = new THREE.Mesh(new THREE.SphereGeometry(0.18, 10, 10), toeMat);
-      pom.position.set(0, 1.88, -0.45);
-      g.add(pom);
-
-      // Expressive glowing eyes + pupils + angry eyebrows
-      const eyeMat = new THREE.MeshBasicMaterial({ color: 0xfef08a });
-      const pupilMat = new THREE.MeshBasicMaterial({ color: 0x0f172a });
-      const browMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
-      [-0.2, 0.2].forEach((ex, idx) => {
-        const eye = new THREE.Mesh(new THREE.SphereGeometry(0.135, 10, 10), eyeMat);
-        eye.position.set(ex, 1.32, 0.43);
-        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.055, 8, 8), pupilMat);
-        pupil.position.set(ex, 1.31, 0.54);
-        const brow = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.06, 0.08), browMat);
-        brow.position.set(ex, 1.5, 0.46);
-        brow.rotation.z = idx === 0 ? -0.36 : 0.36;
-        g.add(eye, pupil, brow);
-      });
-
-      // Stitched mischievous grin
-      const mouth = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.11, 0.08), browMat);
-      mouth.position.set(0, 1.0, 0.48);
-      g.add(mouth);
-      [-0.14, 0, 0.14].forEach((tx) => {
-        const tooth = new THREE.Mesh(new THREE.ConeGeometry(0.05, 0.09, 4), cuffMat);
-        tooth.rotation.x = Math.PI;
-        tooth.position.set(tx, 1.02, 0.53);
-        g.add(tooth);
-      });
-
-      // Goofy waving knitted yarn arms
-      const armL = new THREE.Group();
-      armL.position.set(-0.5, 1.25, 0);
-      const aLMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.55, 5, 8), bodyMat);
-      aLMesh.position.set(-0.22, -0.1, 0);
-      aLMesh.rotation.z = 1.05;
-      armL.add(aLMesh);
-      g.add(armL);
-
-      const armR = new THREE.Group();
-      armR.position.set(0.5, 1.25, 0);
-      const aRMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.1, 0.55, 5, 8), bodyMat);
-      aRMesh.position.set(0.22, -0.1, 0);
-      aRMesh.rotation.z = -1.05;
-      armR.add(aRMesh);
-      g.add(armR);
-
-      g.position.set(sx, 0, sz);
-      this.scene.add(g);
+      const parts = createRealisticSockMonster(isRed ? 'red' : 'teal', this.shadowTex);
+      parts.root.position.set(sx, 0, sz);
+      this.scene.add(parts.root);
       this.enemies.push({
-        mesh: g,
-        bodyMat,
-        armL,
-        armR,
+        mesh: parts.root,
+        bodyRoot: parts.bodyRoot,
+        bodyMat: parts.bodyMat,
+        mouthGroup: parts.mouthGroup,
+        browL: parts.browL,
+        browR: parts.browR,
         baseColor,
         homeX: sx,
         homeZ: sz,
@@ -5070,6 +4886,7 @@ export class ChristmasCityEngine {
         maxHp: 60,
         attackCd: 0,
         hitFlash: 0,
+        snarlTime: 0,
         dead: false,
         patrolAngle: Math.random() * Math.PI * 2,
         hopPhase: Math.random() * Math.PI * 2,
@@ -6360,19 +6177,33 @@ export class ChristmasCityEngine {
       }
       this.resolveBuildingCollisions(this.playerGroup.position, 0.75);
 
-      // Lively sock monster hop/wobble patrol & chase
+      // Realistic knit sock monster squash-and-stretch hop, patrol, chase & snarl attack
       this.enemies.forEach((e) => {
         if (e.dead) return;
-        e.hopPhase += dt * 7.5;
-        e.mesh.position.y = Math.abs(Math.sin(e.hopPhase)) * 0.22;
-        e.armL.rotation.x = Math.sin(e.hopPhase * 1.2) * 0.6;
-        e.armR.rotation.x = -Math.sin(e.hopPhase * 1.2) * 0.6;
+        e.hopPhase += dt * 5.6;
+        const hop = Math.abs(Math.sin(e.hopPhase));
+        e.bodyRoot.position.y = hop * 0.34;
+        const squash = 1.0 + (hop < 0.16 ? 0.11 : -0.04 * hop);
+        e.bodyRoot.scale.set(1.48 * squash, 1.48 * (2.0 - squash), 1.48 * squash);
+        e.bodyRoot.rotation.x = Math.sin(e.hopPhase) * 0.12;
+
+        if (e.snarlTime > 0) {
+          e.snarlTime = Math.max(0, e.snarlTime - dt * 2.4);
+          const p = Math.sin(e.snarlTime * Math.PI);
+          e.mouthGroup.scale.set(1 + p * 0.15, 1 + p * 1.45, 1);
+          e.browL.rotation.z = -0.26 - p * 0.22;
+          e.browR.rotation.z = 0.26 + p * 0.22;
+        } else {
+          e.mouthGroup.scale.set(1, 1, 1);
+          e.browL.rotation.z = -0.26;
+          e.browR.rotation.z = 0.26;
+        }
 
         if (e.hitFlash > 0) {
           e.hitFlash -= dt;
           if (e.hitFlash <= 0) {
-            e.bodyMat.emissive.setHex(0x000000);
-            e.bodyMat.emissiveIntensity = 0;
+            e.bodyMat.emissive.setHex(e.bodyMat.userData.baseEmissiveHex ?? 0x000000);
+            e.bodyMat.emissiveIntensity = e.bodyMat.userData.baseEmissiveIntensity ?? 0;
           }
         }
         const d = e.mesh.position.distanceTo(this.playerGroup!.position);
@@ -6389,6 +6220,7 @@ export class ChristmasCityEngine {
             e.attackCd -= dt;
             if (e.attackCd <= 0) {
               e.attackCd = 1.2;
+              e.snarlTime = 1.0;
               this.damagePlayer(8);
             }
           }
@@ -6907,19 +6739,58 @@ export class ChristmasCityEngine {
             swingCurve * 0.11 + this.flyBlend * 0.12
           );
         } else {
-          // Irimbu Man thruster-stabilizer flight tilt
+          // Irumbu Man sculpted repulsor gauntlet flight tilt + recoil
           this.viewmodelGroup.position.set(
             0.36 + bobX,
-            -0.3 + breathe + Math.abs(bobY) * 0.4 - swingCurve * 0.055 - this.flyBlend * 0.04,
-            -0.56 - swingCurve * 0.14
+            -0.3 + breathe + Math.abs(bobY) * 0.4 - swingCurve * 0.045 - this.flyBlend * 0.04,
+            -0.56 + swingCurve * 0.12
           );
           this.viewmodelGroup.rotation.set(
-            -swingCurve * 0.22 + this.flyBlend * 0.38,
-            swingCurve * 0.14,
-            swingCurve * 0.11
+            -swingCurve * 0.18 + this.flyBlend * 0.32,
+            swingCurve * 0.08,
+            swingCurve * 0.06
           );
         }
       }
+
+      if (this.irumbuParts && this.hero === 'agni') {
+        const ip = this.irumbuParts;
+        if (this.vmFlare > 0.7 && this.irumbuFireTime < 0) {
+          this.irumbuFireTime = 0;
+        }
+        let curl = 0.08 + Math.sin(this.elapsedTime * 1.8) * 0.02;
+        let flare = this.vmFlare * 1.8 + this.flyBlend * 1.25;
+        if (this.irumbuFireTime >= 0) {
+          this.irumbuFireTime += dt * 2.8;
+          if (this.irumbuFireTime >= 1) {
+            this.irumbuFireTime = -1;
+            ip.blastGroup.visible = false;
+          } else {
+            const p = this.irumbuFireTime;
+            const pulse = Math.sin(p * Math.PI);
+            curl = 0.08 - pulse * 0.22;
+            flare += pulse * 2.6;
+            ip.blastGroup.visible = true;
+            ip.blastGroup.position.z = -0.06 - p * 1.4;
+            const s = 1 + p * 3.2;
+            ip.shockRing.scale.set(s, s, 1);
+            ip.shockRingMat.opacity = Math.max(0, 1 - p * 1.15);
+            ip.blastCore.scale.setScalar(Math.max(0.2, 1.3 - p));
+            ip.blastCoreMat.opacity = Math.max(0, 1 - p * 1.1);
+          }
+        }
+        ip.fingerJoints.forEach((fj, idx) => {
+          const offset = idx * 0.015;
+          fj.basePivot.rotation.x = curl + offset;
+          fj.midPivot.rotation.x = (curl + 0.08) * 1.1;
+          fj.tipPivot.rotation.x = (curl + 0.06) * 0.9;
+        });
+        ip.thumbMid.rotation.x = curl * 0.5;
+        ip.thumbTip.rotation.x = curl * 0.4;
+        ip.cyanGlowMat.emissiveIntensity = 0.75 + flare;
+        ip.emberGlowMat.emissiveIntensity = 0.9 + flare * 1.2;
+      }
+
       if (this.vmGlowRing) {
         const spinBoost = this.flying ? 2.8 : 1;
         this.vmGlowRing.rotation.z += dt * (this.hero === 'thoran' ? 3.2 : 4.2) * spinBoost;
