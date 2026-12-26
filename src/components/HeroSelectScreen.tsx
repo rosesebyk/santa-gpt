@@ -4,6 +4,11 @@ import { Play, Rocket, Zap } from 'lucide-react';
 import { HOLO_HEROES, HOLO_HERO_LIST } from '../data/holoHeroes';
 import type { HeroId } from '../data/storyData';
 import { cloneMjolnir, disposeClonedMjolnirMaterials } from '../game/loadMjolnir';
+import {
+  cloneIronMan,
+  createStudioSoftboxEnv,
+  disposeClonedIronManMaterials,
+} from '../game/loadIronMan';
 
 interface HeroSelectScreenProps {
   selectedHero: HeroId;
@@ -25,6 +30,7 @@ export function HeroSelectScreen({
   const [weaponImgSrc, setWeaponImgSrc] = useState(HOLO_HEROES[selectedHero].weaponImg);
   const [fading, setFading] = useState(false);
   const [mjolnirReady, setMjolnirReady] = useState(false);
+  const [ironManReady, setIronManReady] = useState(false);
 
   const stageRef = useRef<HTMLElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -105,6 +111,8 @@ export function HeroSelectScreen({
     let wRing: THREE.Mesh | null = null;
     let moteGeo: THREE.BufferGeometry | null = null;
     let mjolnirGroup: THREE.Group | null = null;
+    let ironManGroup: THREE.Group | null = null;
+    let envRT: THREE.WebGLRenderTarget | null = null;
     let unmounted = false;
     const disposables: { dispose: () => void }[] = [];
 
@@ -123,6 +131,12 @@ export function HeroSelectScreen({
       const isSoftwareGl = /swiftshader|llvmpipe|software/i.test(rendererStr);
       renderer.setPixelRatio(isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2));
       renderer.setSize(w, h);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 0.96;
+
+      envRT = createStudioSoftboxEnv(renderer);
+      scene.environment = envRT.texture;
 
       const initialHero = HOLO_HEROES[selectedHero];
       const stageGroup = new THREE.Group();
@@ -156,6 +170,22 @@ export function HeroSelectScreen({
           stageGroup.add(group);
           mjolnirGroup = group;
           setMjolnirReady(true);
+        })
+        .catch(() => {
+          // Keep 2D fallback image if GLB fails
+        });
+
+      cloneIronMan(2.18)
+        .then((group) => {
+          if (unmounted) {
+            disposeClonedIronManMaterials(group);
+            return;
+          }
+          group.position.set(0, 0.02, 0);
+          group.visible = selectedHeroRef.current === 'agni';
+          stageGroup.add(group);
+          ironManGroup = group;
+          setIronManReady(true);
         })
         .catch(() => {
           // Keep 2D fallback image if GLB fails
@@ -324,6 +354,13 @@ export function HeroSelectScreen({
             mjolnirGroup.rotation.z = 0.2 + Math.sin(t * 0.9) * 0.06;
           }
         }
+        if (ironManGroup) {
+          ironManGroup.visible = selectedHeroRef.current === 'agni';
+          if (ironManGroup.visible) {
+            ironManGroup.position.y = 0.02 + Math.sin(t * 1.9) * 0.025;
+            ironManGroup.rotation.y = t * 0.42 + mx * 0.32;
+          }
+        }
         if (moteGeo) {
           const posAttr = moteGeo.attributes.position as THREE.BufferAttribute;
           const posArr = posAttr.array as Float32Array;
@@ -385,6 +422,11 @@ export function HeroSelectScreen({
         disposeClonedMjolnirMaterials(mjolnirGroup);
         mjolnirGroup = null;
       }
+      if (ironManGroup) {
+        disposeClonedIronManMaterials(ironManGroup);
+        ironManGroup = null;
+      }
+      envRT?.dispose();
       disposables.forEach((d) => d.dispose());
       renderer?.dispose();
     };
@@ -434,7 +476,7 @@ export function HeroSelectScreen({
         <div
           ref={charWrapRef}
           className="absolute left-0 top-0 w-[300px] h-[300px] lg:w-[400px] lg:h-[400px] transition-opacity duration-200 will-change-transform"
-          style={{ opacity: fading ? 0.35 : 1 }}
+          style={{ opacity: fading || (!isThoran && ironManReady) ? 0 : 1 }}
         >
           <div
             aria-hidden="true"

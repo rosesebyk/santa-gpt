@@ -3,6 +3,11 @@ import * as THREE from 'three';
 import { HOLO_HEROES, HOLO_HERO_LIST } from '../data/holoHeroes';
 import type { GameOverlayState, HeroId, HudSnapshot } from '../data/storyData';
 import { cloneMjolnir, disposeClonedMjolnirMaterials } from '../game/loadMjolnir';
+import {
+  cloneIronMan,
+  createStudioSoftboxEnv,
+  disposeClonedIronManMaterials,
+} from '../game/loadIronMan';
 
 interface HoloPauseOverlayProps {
   overlay: Exclude<GameOverlayState, 'none'>;
@@ -51,6 +56,7 @@ export function HoloPauseOverlay({
   const [charImgSrc, setCharImgSrc] = useState(HOLO_HEROES[hero].charImg);
   const [weaponImgSrc, setWeaponImgSrc] = useState(HOLO_HEROES[hero].weaponImg);
   const [mjolnirReady, setMjolnirReady] = useState(false);
+  const [ironManReady, setIronManReady] = useState(false);
 
   const stageRef = useRef<HTMLDivElement | null>(null);
   const webglRef = useRef<HTMLCanvasElement | null>(null);
@@ -136,6 +142,8 @@ export function HoloPauseOverlay({
     let ringMid: THREE.Mesh | null = null;
     let wRing: THREE.Mesh | null = null;
     let mjolnirGroup: THREE.Group | null = null;
+    let ironManGroup: THREE.Group | null = null;
+    let envRT: THREE.WebGLRenderTarget | null = null;
     let unmounted = false;
     const disposables: { dispose: () => void }[] = [];
 
@@ -155,6 +163,12 @@ export function HoloPauseOverlay({
       });
       renderer.setPixelRatio(1);
       renderer.setSize(w, h);
+      renderer.outputColorSpace = THREE.SRGBColorSpace;
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 0.96;
+
+      envRT = createStudioSoftboxEnv(renderer);
+      scene.environment = envRT.texture;
 
       const initialHero = HOLO_HEROES[previewHeroRef.current];
       const stageGroup = new THREE.Group();
@@ -188,6 +202,22 @@ export function HoloPauseOverlay({
           stageGroup.add(group);
           mjolnirGroup = group;
           setMjolnirReady(true);
+        })
+        .catch(() => {
+          // Keep 2D fallback image if GLB fails
+        });
+
+      cloneIronMan(2.14)
+        .then((group) => {
+          if (unmounted) {
+            disposeClonedIronManMaterials(group);
+            return;
+          }
+          group.position.set(0, 0.02, 0);
+          group.visible = previewHeroRef.current === 'agni';
+          stageGroup.add(group);
+          ironManGroup = group;
+          setIronManReady(true);
         })
         .catch(() => {
           // Keep 2D fallback image if GLB fails
@@ -321,6 +351,15 @@ export function HoloPauseOverlay({
             mjolnirGroup.scale.setScalar(1 + sb * 0.14);
           }
         }
+        if (ironManGroup) {
+          ironManGroup.visible = !isThoran;
+          if (!isThoran) {
+            const hoverFloat = Math.sin(t * 2.4) * 0.04 * sb + Math.sin(t * 1.8) * 0.015 * (1 - sb);
+            ironManGroup.position.y = 0.02 + sb * 0.22 + hoverFloat;
+            ironManGroup.rotation.x = sb * 0.14;
+            ironManGroup.rotation.y = (1 - sb) * (t * 0.38 + mx * 0.25) + sb * 0.52;
+          }
+        }
         camera.updateMatrixWorld();
         renderer.render(scene, camera);
 
@@ -449,6 +488,11 @@ export function HoloPauseOverlay({
         disposeClonedMjolnirMaterials(mjolnirGroup);
         mjolnirGroup = null;
       }
+      if (ironManGroup) {
+        disposeClonedIronManMaterials(ironManGroup);
+        ironManGroup = null;
+      }
+      envRT?.dispose();
       disposables.forEach((d) => d.dispose());
       renderer?.dispose();
     };
@@ -541,6 +585,7 @@ export function HoloPauseOverlay({
         <div
           ref={charWrapRef}
           className="absolute left-0 top-0 w-[300px] h-[300px] lg:w-[390px] lg:h-[390px] transition-opacity duration-200 will-change-transform"
+          style={{ opacity: previewHero === 'agni' && ironManReady ? 0 : 1 }}
         >
           <div
             aria-hidden="true"
