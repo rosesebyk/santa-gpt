@@ -15,6 +15,7 @@ import {
   cloneMetricLab,
   createMetricLabEnv,
   disposeClonedMetricLabMaterials,
+  type LabSpatialGrid,
 } from './loadMetricLab';
 import {
   createHammerRuneTexture,
@@ -47,6 +48,7 @@ interface SockMonster {
   dead: boolean;
   patrolAngle: number;
   hopPhase: number;
+  steerSign: 1 | -1;
 }
 
 interface Projectile {
@@ -114,7 +116,19 @@ export class MetricLabEngine {
   private cyanGlowTex: THREE.CanvasTexture;
 
   private labGroup: THREE.Group | null = null;
+  private labGrid: LabSpatialGrid | null = null;
   private stasisRing: THREE.Mesh | null = null;
+  private isSoftwareGl = false;
+
+  // Scratch vectors reused each frame to avoid GC stalls in animate()
+  private readonly _fwd = new THREE.Vector3();
+  private readonly _right = new THREE.Vector3();
+  private readonly _move = new THREE.Vector3();
+  private readonly _dir = new THREE.Vector3();
+  private readonly _lookDir = new THREE.Vector3();
+  private readonly _prevPos = new THREE.Vector3();
+  private readonly _midPos = new THREE.Vector3();
+  private readonly _wallHit = new THREE.Vector3();
 
   private playerGroup: THREE.Group | null = null;
   private viewmodelGroup: THREE.Group | null = null;
@@ -135,6 +149,7 @@ export class MetricLabEngine {
   private mode: 'playing' | 'paused' | 'ended' = 'playing';
   private disposed = false;
   private rafId = 0;
+  private lastHudKey = '';
   private lastTime = performance.now();
   private elapsedTime = 0;
 
@@ -210,23 +225,25 @@ export class MetricLabEngine {
     if (probeGl) {
       const dbg = probeGl.getExtension('WEBGL_debug_renderer_info');
       const rStr = dbg ? String(probeGl.getParameter(dbg.UNMASKED_RENDERER_WEBGL)) : '';
-      isSoftwareGl = /SwiftShader|llvmpipe|Software/i.test(rStr);
+      isSoftwareGl = /SwiftShader|llvmpipe|softpipe|Software|Basic Render/i.test(rStr);
+      probeGl.getExtension('WEBGL_lose_context')?.loseContext();
     }
+    this.isSoftwareGl = isSoftwareGl;
 
     this.renderer = new THREE.WebGLRenderer({
       canvas: this.canvas,
-      antialias: !isSoftwareGl,
+      antialias: false,
       powerPreference: 'high-performance',
     });
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.setPixelRatio(
-      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.25)
+      isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.1)
     );
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.15;
-    this.renderer.shadowMap.enabled = !isSoftwareGl;
-    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // Contact blob shadows + baked PBR lighting provide crisp depth without costly shadow passes
+    this.renderer.shadowMap.enabled = false;
 
     this.envRT = createMetricLabEnv(this.renderer);
     this.scene.environment = this.envRT.texture;
@@ -235,28 +252,19 @@ export class MetricLabEngine {
     this.preloadMjolnirModels();
     this.preloadMetricLabModel();
     this.reset(hero);
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.camera);
+    }
     this.bindEvents();
-    this.rafId = window.requestAnimationFrame(this.animate);
+    this.scheduleNextFrame();
   }
 
   private buildEnvironment(): void {
-    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x16243d, 1.28);
+    const hemi = new THREE.HemisphereLight(0xdbeafe, 0x16243d, 1.32);
     this.scene.add(hemi);
 
     const keyLight = new THREE.DirectionalLight(0xfff7ed, 1.65);
     keyLight.position.set(16, 26, 20);
-    if (this.renderer.shadowMap.enabled) {
-      keyLight.castShadow = true;
-      keyLight.shadow.mapSize.set(1024, 1024);
-      keyLight.shadow.camera.near = 2;
-      keyLight.shadow.camera.far = 90;
-      const d = 28;
-      keyLight.shadow.camera.left = -d;
-      keyLight.shadow.camera.right = d;
-      keyLight.shadow.camera.top = d;
-      keyLight.shadow.camera.bottom = -d;
-      keyLight.shadow.bias = -0.0005;
-    }
     this.scene.add(keyLight);
 
     const rimLight = new THREE.DirectionalLight(0x4deeea, 0.95);
@@ -272,10 +280,6 @@ export class MetricLabEngine {
     frontBayGlow.position.set(-2, 10.5, 16);
     this.scene.add(frontBayGlow);
 
-    const rearBayGlow = new THREE.PointLight(0x34d399, 2.2, 36, 1.4);
-    rearBayGlow.position.set(0, 9.0, -18.5);
-    this.scene.add(rearBayGlow);
-
     // Fallback safety floor plane just beneath the Metric Lab floor (y = -0.04)
     const safetyFloor = new THREE.Mesh(
       new THREE.PlaneGeometry(42, 64),
@@ -287,7 +291,6 @@ export class MetricLabEngine {
     );
     safetyFloor.rotation.x = -Math.PI / 2;
     safetyFloor.position.set(0, -0.04, 1);
-    safetyFloor.receiveShadow = true;
     this.scene.add(safetyFloor);
 
     // Subtle stasis energy floor ring beneath the central borosilicate sphere
@@ -310,13 +313,17 @@ export class MetricLabEngine {
 
   private preloadMetricLabModel(): void {
     cloneMetricLab(LAB_SCALE)
-      .then(({ group }) => {
+      .then(({ group, spatialGrid }) => {
         if (this.disposed) {
           disposeClonedMetricLabMaterials(group);
           return;
         }
         this.labGroup = group;
+        this.labGrid = spatialGrid;
         this.scene.add(group);
+        if (!this.isSoftwareGl) {
+          this.renderer.compile(this.scene, this.camera);
+        }
       })
       .catch(() => {
         // Fallback safety deck remains playable even if GLB fails to stream
@@ -505,6 +512,7 @@ export class MetricLabEngine {
         dead: false,
         patrolAngle: Math.random() * Math.PI * 2,
         hopPhase: Math.random() * Math.PI * 2,
+        steerSign: i % 2 === 0 ? 1 : -1,
       });
     });
   }
@@ -685,7 +693,7 @@ export class MetricLabEngine {
 
     this.buildHeroViewmodel(hero);
     this.spawnSockMonsters();
-    this.emitHud();
+    this.emitHud(true);
     this.callbacks.onDialogue(
       hero === 'thoran' ? 'THORAN' : 'IRUMBU MAN',
       'Sock Monsters broke into Metric Lab! Clear the facility to unlock Christmas City!'
@@ -702,32 +710,67 @@ export class MetricLabEngine {
     this.draggingCam = false;
   }
 
-  private getLookDir(): THREE.Vector3 {
+  private getLookDir(out: THREE.Vector3 = new THREE.Vector3()): THREE.Vector3 {
     const cosP = Math.cos(this.camPitch);
-    return new THREE.Vector3(
-      -Math.sin(this.camYaw) * cosP,
-      -Math.sin(this.camPitch),
-      -Math.cos(this.camYaw) * cosP
-    ).normalize();
+    return out
+      .set(
+        -Math.sin(this.camYaw) * cosP,
+        -Math.sin(this.camPitch),
+        -Math.cos(this.camYaw) * cosP
+      )
+      .normalize();
   }
 
-  private resolveLabCollisions(pos: THREE.Vector3, radius: number): void {
-    for (const c of LAB_COLLIDERS) {
-      if (pos.y > c.maxY) continue;
-      const cx = Math.max(c.minX, Math.min(pos.x, c.maxX));
-      const cz = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
-      const dx = pos.x - cx;
-      const dz = pos.z - cz;
-      const dSq = dx * dx + dz * dz;
-      if (dSq < radius * radius) {
-        const d = Math.sqrt(dSq) || 0.001;
-        const push = radius - d;
-        pos.x += (dx / d) * push;
-        pos.z += (dz / d) * push;
+  private getLabFloorY(x: number, z: number, refY: number, maxStepUp = 1.25): number {
+    if (!this.labGrid) return 0;
+    return this.labGrid.queryFloorY(x, z, refY, maxStepUp);
+  }
+
+  private getLabCeilingY(x: number, z: number, feetY: number): number {
+    if (!this.labGrid) return 20.5;
+    return this.labGrid.queryCeilingY(x, z, feetY);
+  }
+
+  private checkSegmentBlocked(
+    from: THREE.Vector3,
+    to: THREE.Vector3,
+    outHit: THREE.Vector3
+  ): boolean {
+    if (!this.labGrid) return false;
+    return this.labGrid.isSegmentBlocked(from, to, outHit);
+  }
+
+  private resolveLabCollisions(pos: THREE.Vector3, radius: number): boolean {
+    let collided = false;
+
+    if (this.labGrid) {
+      collided = this.labGrid.resolveHorizontalCollision(pos, radius);
+    } else {
+      for (const c of LAB_COLLIDERS) {
+        if (pos.y > c.maxY) continue;
+        const cx = Math.max(c.minX, Math.min(pos.x, c.maxX));
+        const cz = Math.max(c.minZ, Math.min(pos.z, c.maxZ));
+        const dx = pos.x - cx;
+        const dz = pos.z - cz;
+        const dSq = dx * dx + dz * dz;
+        if (dSq < radius * radius) {
+          const d = Math.sqrt(dSq) || 0.001;
+          const push = radius - d;
+          pos.x += (dx / d) * push;
+          pos.z += (dz / d) * push;
+          collided = true;
+        }
       }
     }
-    pos.x = Math.max(-16.5, Math.min(16.5, pos.x));
-    pos.z = Math.max(-23.8, Math.min(26.2, pos.z));
+
+    const clampedX = Math.max(-17.0, Math.min(17.0, pos.x));
+    const clampedZ = Math.max(-24.4, Math.min(26.4, pos.z));
+    if (clampedX !== pos.x || clampedZ !== pos.z) {
+      collided = true;
+      pos.x = clampedX;
+      pos.z = clampedZ;
+    }
+    return collided;
   }
 
   private getEffectiveDamage(baseDmg: number): number {
@@ -842,7 +885,11 @@ export class MetricLabEngine {
           this.cameraShake = Math.max(this.cameraShake, 0.12);
           const burstPos = e.mesh.position.clone().add(new THREE.Vector3(0, 1.1, 0));
           this.spawnBurstParticles(burstPos, e.baseColor, 14);
-          this.spawnImpactRing(new THREE.Vector3(burstPos.x, 0.25, burstPos.z), e.baseColor, 3.4);
+          this.spawnImpactRing(
+            new THREE.Vector3(burstPos.x, e.mesh.position.y + 0.25, burstPos.z),
+            e.baseColor,
+            3.4
+          );
           this.scene.remove(e.mesh);
           this.kills++;
           this.checkVictoryCondition();
@@ -883,8 +930,9 @@ export class MetricLabEngine {
         .clone()
         .add(new THREE.Vector3(0, 1.15, 0))
         .addScaledVector(dir, 2.6);
-      this.spawnImpactRing(new THREE.Vector3(strikePos.x, 0.32, strikePos.z), 0x5ed9d7, 3.8);
-      this.spawnImpactRing(new THREE.Vector3(strikePos.x, 0.36, strikePos.z), 0xffffff, 2.2);
+      const ringY = this.playerGroup.position.y + 0.32;
+      this.spawnImpactRing(new THREE.Vector3(strikePos.x, ringY, strikePos.z), 0x5ed9d7, 3.8);
+      this.spawnImpactRing(new THREE.Vector3(strikePos.x, ringY + 0.04, strikePos.z), 0xffffff, 2.2);
       const hit = this.damageEnemiesInRadius(strikePos, 4.4, this.getEffectiveDamage(40), true);
       if (hit) {
         this.cameraShake = Math.max(this.cameraShake, 0.11);
@@ -1002,6 +1050,7 @@ export class MetricLabEngine {
 
     const color = this.hero === 'thoran' ? 0x7df5f4 : 0xfbbf24;
     const strikePos = this.playerGroup.position.clone().addScaledVector(dir, 7.5);
+    const baseRingY = this.getLabFloorY(strikePos.x, strikePos.z, this.playerGroup.position.y, 1.4);
     const pillar = new THREE.Mesh(
       new THREE.CylinderGeometry(1.0, 2.1, 18, 14),
       new THREE.MeshBasicMaterial({
@@ -1012,22 +1061,34 @@ export class MetricLabEngine {
         depthWrite: false,
       })
     );
-    pillar.position.set(strikePos.x, 9, strikePos.z);
+    pillar.position.set(strikePos.x, baseRingY + 9, strikePos.z);
     pillar.userData.fadeOut = true;
     pillar.userData.baseOpacity = 0.92;
     this.scene.add(pillar);
     this.vfxList.push({ mesh: pillar, life: 0.56, maxLife: 0.56 });
-    this.spawnLightningBolt(new THREE.Vector3(strikePos.x, 0.2, strikePos.z), color);
-    this.spawnLightningBolt(new THREE.Vector3(strikePos.x + 1.2, 0.2, strikePos.z - 0.8), 0xffffff);
-    this.spawnImpactRing(new THREE.Vector3(strikePos.x, 0.18, strikePos.z), color, 9.2);
-    this.spawnImpactRing(new THREE.Vector3(strikePos.x, 0.35, strikePos.z), 0xffffff, 6.8);
-    this.spawnBurstParticles(new THREE.Vector3(strikePos.x, 1.8, strikePos.z), color, 24);
+    this.spawnLightningBolt(new THREE.Vector3(strikePos.x, baseRingY + 0.2, strikePos.z), color);
+    this.spawnLightningBolt(
+      new THREE.Vector3(strikePos.x + 1.2, baseRingY + 0.2, strikePos.z - 0.8),
+      0xffffff
+    );
+    this.spawnImpactRing(new THREE.Vector3(strikePos.x, baseRingY + 0.18, strikePos.z), color, 9.2);
+    this.spawnImpactRing(
+      new THREE.Vector3(strikePos.x, baseRingY + 0.35, strikePos.z),
+      0xffffff,
+      6.8
+    );
+    this.spawnBurstParticles(new THREE.Vector3(strikePos.x, baseRingY + 1.8, strikePos.z), color, 24);
     this.damageEnemiesInRadius(strikePos, 8.2, this.getEffectiveDamage(120), false);
     this.emitHud();
   }
 
-  private emitHud(): void {
+  private emitHud(force = false): void {
     const remaining = Math.max(0, this.targetKills - this.kills);
+    const dashPct = Math.round(Math.max(0, Math.min(1, 1 - this.dashCooldown / this.dashMaxCooldown)) * 50);
+    const hudKey = `${Math.round(this.hp)}|${Math.round(this.energy)}|${Math.round(this.stamina)}|${this.isSprinting ? 1 : 0}|${this.dashTimer > 0 ? 1 : 0}|${dashPct}|${Math.round(this.flightFuel)}|${Math.round(this.reserveFlightBattery)}|${Math.ceil(this.weakenedTimer)}|${this.flying ? 1 : 0}|${this.gentleDescent ? 1 : 0}|${this.kills}`;
+    if (!force && hudKey === this.lastHudKey) return;
+    this.lastHudKey = hudKey;
+
     const objective =
       remaining > 0
         ? `Clear Metric Lab: Defeat ${remaining} Sock Monster${remaining === 1 ? '' : 's'}`
@@ -1130,9 +1191,17 @@ export class MetricLabEngine {
       if (this.flying) {
         this.flying = false;
         this.uncontrolledFall = false;
-        if (this.playerGroup && this.playerGroup.position.y > 0.4) {
-          this.gentleDescent = true;
-          this.playerVelY = Math.max(this.playerVelY, -2.5);
+        if (this.playerGroup) {
+          const floorY = this.getLabFloorY(
+            this.playerGroup.position.x,
+            this.playerGroup.position.z,
+            this.playerGroup.position.y,
+            0.45
+          );
+          if (this.playerGroup.position.y > floorY + 0.4) {
+            this.gentleDescent = true;
+            this.playerVelY = Math.max(this.playerVelY, -2.5);
+          }
         }
       } else if (this.flightFuel >= 15) {
         this.flying = true;
@@ -1140,12 +1209,13 @@ export class MetricLabEngine {
         this.uncontrolledFall = false;
         this.fallPeakY = 0;
         audioFx.play('flight_start');
-        if (this.hero === 'thoran' && this.playerGroup && this.playerGroup.position.y < 1.2) {
+        if (this.hero === 'thoran' && this.playerGroup && this.isGrounded) {
+          const startY = this.playerGroup.position.y;
           this.playerVelY = 0;
-          this.playerGroup.position.y = Math.max(this.playerGroup.position.y, 1.5);
+          this.playerGroup.position.y = startY + 1.4;
           this.isGrounded = false;
           this.spawnImpactRing(
-            new THREE.Vector3(this.playerGroup.position.x, 0.2, this.playerGroup.position.z),
+            new THREE.Vector3(this.playerGroup.position.x, startY + 0.2, this.playerGroup.position.z),
             0x7df5f4,
             3.2
           );
@@ -1182,12 +1252,40 @@ export class MetricLabEngine {
     this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
   }
 
+  private scheduleNextFrame(): void {
+    if (this.disposed) return;
+    if (!this.isSoftwareGl) {
+      this.rafId = window.requestAnimationFrame(this.animate);
+      return;
+    }
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (typeof gl.fenceSync === 'function') {
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const poll = () => {
+        if (this.disposed) return;
+        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (state === gl.UNSIGNALED) {
+          this.rafId = window.setTimeout(poll, 5);
+        } else {
+          if (sync) gl.deleteSync(sync);
+          this.rafId = window.setTimeout(() => this.animate(performance.now()), 80);
+        }
+      };
+      this.rafId = window.setTimeout(poll, 5);
+    } else {
+      this.rafId = window.requestAnimationFrame(this.animate);
+    }
+  }
+
   private animate = (now: number): void => {
     if (this.disposed) return;
-    this.rafId = window.requestAnimationFrame(this.animate);
     const dt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
-    if (this.mode === 'paused') return;
+    if (this.mode === 'paused') {
+      this.scheduleNextFrame();
+      return;
+    }
     this.elapsedTime += dt;
 
     if (this.stasisRing) {
@@ -1211,9 +1309,9 @@ export class MetricLabEngine {
       this.camYaw += (this.targetCamYaw - this.camYaw) * lookSmooth;
       this.camPitch += (this.targetCamPitch - this.camPitch) * lookSmooth;
 
-      const fwd = new THREE.Vector3(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
-      const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
-      const move = new THREE.Vector3();
+      const fwd = this._fwd.set(-Math.sin(this.camYaw), 0, -Math.cos(this.camYaw));
+      const right = this._right.set(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
+      const move = this._move.set(0, 0, 0);
       let strafeInput = 0;
       if (this.keys['KeyW'] || this.keys['ArrowUp']) move.add(fwd);
       if (this.keys['KeyS'] || this.keys['ArrowDown']) move.sub(fwd);
@@ -1308,13 +1406,19 @@ export class MetricLabEngine {
         this.velZ += (targetVelZ - this.velZ) * vBlend;
       }
 
+      const prevPlayerY = this.playerGroup.position.y;
       this.playerGroup.position.x += this.velX * dt;
       this.playerGroup.position.z += this.velZ * dt;
+      this.resolveLabCollisions(this.playerGroup.position, 0.78);
+
       const horizSpeed = Math.hypot(this.velX, this.velZ);
       if (horizSpeed > 0.5) {
         this.walkBobTime += dt * (this.isSprinting ? 13.5 : 9.5);
       }
       this.playerGroup.rotation.y = this.camYaw + Math.PI;
+
+      const px = this.playerGroup.position.x;
+      const pz = this.playerGroup.position.z;
 
       if (this.flying) {
         let vy = 0;
@@ -1323,33 +1427,60 @@ export class MetricLabEngine {
         if (vy === 0) {
           vy = Math.sin(this.elapsedTime * 3.0) * 0.6;
         }
+        const floorBelow = this.getLabFloorY(px, pz, prevPlayerY, 0.45);
+        const ceilAbove = this.getLabCeilingY(px, pz, prevPlayerY);
+        const minFlightY = floorBelow + 0.15;
+        const maxFlightY = Math.min(18.6, Math.max(minFlightY + 1.0, ceilAbove - 1.85));
         this.playerGroup.position.y = Math.max(
-          0.6,
-          Math.min(18.2, this.playerGroup.position.y + vy * dt)
+          minFlightY,
+          Math.min(maxFlightY, prevPlayerY + vy * dt)
         );
         this.fallPeakY = this.playerGroup.position.y;
       } else if (this.gentleDescent) {
         this.playerVelY += (-3.8 - this.playerVelY) * (1 - Math.exp(-6 * dt));
         this.playerGroup.position.y += this.playerVelY * dt;
-        if (this.playerGroup.position.y <= 0) {
-          this.playerGroup.position.y = 0;
+        const groundY = this.getLabFloorY(px, pz, prevPlayerY, 0.5);
+        if (this.playerGroup.position.y <= groundY) {
+          this.playerGroup.position.y = groundY;
           this.playerVelY = 0;
           this.isGrounded = true;
           this.gentleDescent = false;
           this.uncontrolledFall = false;
-          this.fallPeakY = 0;
+          this.fallPeakY = groundY;
+        }
+      } else if (this.isGrounded) {
+        const groundY = this.getLabFloorY(px, pz, prevPlayerY, 1.3);
+        if (groundY >= prevPlayerY - 1.25) {
+          this.playerGroup.position.y = groundY;
+          this.playerVelY = 0;
+          this.fallPeakY = groundY;
+        } else {
+          // Walked off a high platform ledge — begin natural fall
+          this.isGrounded = false;
+          this.fallPeakY = prevPlayerY;
         }
       } else {
-        this.fallPeakY = Math.max(this.fallPeakY, this.playerGroup.position.y);
+        this.fallPeakY = Math.max(this.fallPeakY, prevPlayerY);
         this.playerVelY -= 25 * dt;
-        this.playerGroup.position.y += this.playerVelY * dt;
-        if (this.playerGroup.position.y <= 0) {
-          const hitHeight = this.fallPeakY;
+        let nextY = prevPlayerY + this.playerVelY * dt;
+
+        // Prevent head from clipping through underside of platforms/ceilings on jump
+        if (this.playerVelY > 0) {
+          const ceilY = this.getLabCeilingY(px, pz, prevPlayerY);
+          if (nextY + 1.85 >= ceilY) {
+            nextY = Math.max(prevPlayerY, ceilY - 1.85);
+            this.playerVelY = 0;
+          }
+        }
+
+        const groundY = this.getLabFloorY(px, pz, prevPlayerY, 0.55);
+        if (this.playerVelY <= 0 && nextY <= groundY) {
+          const hitHeight = Math.max(0, this.fallPeakY - groundY);
           const impactSpeed = Math.abs(this.playerVelY);
           const shouldTakeFallDamage =
             hitHeight > 4.2 && (this.uncontrolledFall || impactSpeed > 15.5);
 
-          this.playerGroup.position.y = 0;
+          this.playerGroup.position.y = groundY;
           this.playerVelY = 0;
           this.isGrounded = true;
 
@@ -1362,12 +1493,12 @@ export class MetricLabEngine {
             audioFx.play('fall_impact');
             this.cameraShake = Math.max(this.cameraShake, 0.28);
             this.spawnImpactRing(
-              new THREE.Vector3(this.playerGroup.position.x, 0.14, this.playerGroup.position.z),
+              new THREE.Vector3(px, groundY + 0.14, pz),
               0xe2e8f0,
               4.2
             );
             this.spawnBurstParticles(
-              new THREE.Vector3(this.playerGroup.position.x, 0.4, this.playerGroup.position.z),
+              new THREE.Vector3(px, groundY + 0.4, pz),
               0xe2e8f0,
               10
             );
@@ -1376,12 +1507,13 @@ export class MetricLabEngine {
 
           this.uncontrolledFall = false;
           this.gentleDescent = false;
-          this.fallPeakY = 0;
+          this.fallPeakY = groundY;
+        } else {
+          this.playerGroup.position.y = nextY;
         }
       }
-      this.resolveLabCollisions(this.playerGroup.position, 0.75);
 
-      // Knit Sock Monster squash-and-stretch hop, patrol, chase & snarl attack
+      // Knit Sock Monster squash-and-stretch hop, patrol, chase (with wall steering) & snarl attack
       this.enemies.forEach((e) => {
         if (e.dead) return;
         e.hopPhase += dt * 5.6;
@@ -1412,11 +1544,27 @@ export class MetricLabEngine {
         }
 
         const d = e.mesh.position.distanceTo(this.playerGroup!.position);
+        const startX = e.mesh.position.x;
+        const startZ = e.mesh.position.z;
         if (d < 19) {
-          const dir = this.playerGroup!.position.clone().sub(e.mesh.position).setY(0).normalize();
+          const dir = this._dir.subVectors(this.playerGroup!.position, e.mesh.position).setY(0);
+          if (dir.lengthSq() > 0.0001) dir.normalize();
           if (d > 1.85) {
             e.mesh.position.addScaledVector(dir, 5.2 * dt);
-            this.resolveLabCollisions(e.mesh.position, 0.9);
+            const hitWall = this.resolveLabCollisions(e.mesh.position, 0.95);
+            const movedAlong =
+              (e.mesh.position.x - startX) * dir.x + (e.mesh.position.z - startZ) * dir.z;
+            if (hitWall && movedAlong < 1.8 * dt) {
+              // Steer smoothly around walls/consoles instead of pressing into them
+              const tangX = -dir.z * e.steerSign;
+              const tangZ = dir.x * e.steerSign;
+              e.mesh.position.x = startX + tangX * 4.4 * dt;
+              e.mesh.position.z = startZ + tangZ * 4.4 * dt;
+              this.resolveLabCollisions(e.mesh.position, 0.95);
+              if (Math.hypot(e.mesh.position.x - startX, e.mesh.position.z - startZ) < 0.8 * dt) {
+                e.steerSign = e.steerSign === 1 ? -1 : 1;
+              }
+            }
             e.mesh.lookAt(
               this.playerGroup!.position.x,
               e.mesh.position.y,
@@ -1434,19 +1582,31 @@ export class MetricLabEngine {
           e.patrolAngle += dt * 0.8;
           const nextX = e.homeX + Math.cos(e.patrolAngle) * 2.2;
           const nextZ = e.homeZ + Math.sin(e.patrolAngle) * 2.2;
-          e.mesh.lookAt(nextX, e.mesh.position.y, nextZ);
           e.mesh.position.x = nextX;
           e.mesh.position.z = nextZ;
-          this.resolveLabCollisions(e.mesh.position, 0.9);
+          this.resolveLabCollisions(e.mesh.position, 0.95);
+          e.mesh.lookAt(
+            e.mesh.position.x + Math.cos(e.patrolAngle + 0.2),
+            e.mesh.position.y,
+            e.mesh.position.z + Math.sin(e.patrolAngle + 0.2)
+          );
         }
+
+        const sockFloorY = this.getLabFloorY(
+          e.mesh.position.x,
+          e.mesh.position.z,
+          e.mesh.position.y,
+          1.2
+        );
+        e.mesh.position.y = sockFloorY;
       });
 
-      // Swept projectile hit checks
+      // Swept projectile hit checks (including solid lab wall blocking)
       for (let i = this.projectiles.length - 1; i >= 0; i--) {
         const pr = this.projectiles[i];
-        const prevPos = pr.mesh.position.clone();
+        this._prevPos.copy(pr.mesh.position);
         pr.mesh.position.addScaledVector(pr.vel, dt);
-        const midPos = prevPos.clone().lerp(pr.mesh.position, 0.5);
+        this._midPos.copy(this._prevPos).lerp(pr.mesh.position, 0.5);
         if (pr.fromPlayer && this.hero === 'thoran') {
           pr.mesh.rotation.x += dt * 10;
           pr.mesh.rotation.y += dt * 12;
@@ -1454,16 +1614,20 @@ export class MetricLabEngine {
         pr.life -= dt;
         if (pr.fromPlayer) {
           const hit =
-            this.damageEnemiesInRadius(midPos, 2.35, pr.dmg, true) ||
+            this.damageEnemiesInRadius(this._midPos, 2.35, pr.dmg, true) ||
             this.damageEnemiesInRadius(pr.mesh.position, 2.35, pr.dmg, true);
           if (hit) {
             const fxCol = this.hero === 'thoran' ? 0x7df5f4 : 0xfbbf24;
             this.spawnBurstParticles(pr.mesh.position.clone(), fxCol, 6);
             this.spawnImpactRing(
-              new THREE.Vector3(pr.mesh.position.x, 0.35, pr.mesh.position.z),
+              new THREE.Vector3(pr.mesh.position.x, pr.mesh.position.y + 0.1, pr.mesh.position.z),
               fxCol,
               2.0
             );
+            pr.life = 0;
+          } else if (this.checkSegmentBlocked(this._prevPos, pr.mesh.position, this._wallHit)) {
+            const fxCol = this.hero === 'thoran' ? 0x7df5f4 : 0xfbbf24;
+            this.spawnBurstParticles(this._wallHit.clone(), fxCol, 5);
             pr.life = 0;
           }
         }
@@ -1553,7 +1717,7 @@ export class MetricLabEngine {
         this.playerGroup.position.y + 1.68 + bobY + shakeY,
         this.playerGroup.position.z
       );
-      const lookDir = this.getLookDir();
+      const lookDir = this.getLookDir(this._lookDir);
       this.camera.lookAt(
         this.camera.position.x + lookDir.x * 20,
         this.camera.position.y + lookDir.y * 20,
@@ -1650,18 +1814,20 @@ export class MetricLabEngine {
       }
 
       this.hudSyncAccum += dt;
-      if (this.hudSyncAccum >= 0.08) {
+      if (this.hudSyncAccum >= 0.12) {
         this.hudSyncAccum = 0;
         this.emitHud();
       }
     }
 
     this.renderer.render(this.scene, this.camera);
+    this.scheduleNextFrame();
   };
 
   public dispose(): void {
     this.disposed = true;
     window.cancelAnimationFrame(this.rafId);
+    window.clearTimeout(this.rafId);
     if (document.pointerLockElement === this.canvas) {
       document.exitPointerLock();
     }
@@ -1679,6 +1845,7 @@ export class MetricLabEngine {
       disposeClonedMetricLabMaterials(this.labGroup);
       this.labGroup = null;
     }
+    this.labGrid = null;
     if (this.mjolnirVmModel) {
       disposeClonedMjolnirMaterials(this.mjolnirVmModel);
       this.mjolnirVmModel = null;

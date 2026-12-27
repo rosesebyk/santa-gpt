@@ -464,6 +464,7 @@ export class ChristmasCityEngine {
   private keys: Record<string, boolean> = {};
 
   private rafId = 0;
+  private lastHudKey = '';
   private lastTime = 0;
   private elapsedTime = 0;
   private hudEmitAccum = 0;
@@ -491,7 +492,7 @@ export class ChristmasCityEngine {
       powerPreference: 'high-performance',
     });
     this.renderer.setPixelRatio(
-      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.25)
+      this.isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 1.1)
     );
     this.renderer.setSize(window.innerWidth, window.innerHeight);
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -546,6 +547,9 @@ export class ChristmasCityEngine {
     this.bindEvents();
     this.reset(hero);
     this.preloadMjolnir();
+    if (!this.isSoftwareGl) {
+      this.renderer.compile(this.scene, this.camera);
+    }
 
     this.lastTime = performance.now();
     this.animate(this.lastTime);
@@ -5941,8 +5945,16 @@ export class ChristmasCityEngine {
     }
   }
 
-  private emitHud(): void {
+  private emitHud(force = false): void {
     const remainingPresents = Math.max(0, this.totalPresents - this.presentsCollected);
+    const bossHpVal = this.bossObj ? Math.max(0, this.bossObj.hp) : 0;
+    const bossSpawned = this.bossSpawned && Boolean(this.bossObj);
+    const nearPresent = this.isNearPresent();
+    const dashPct = Math.round(Math.max(0, Math.min(1, 1 - this.dashCooldown / this.dashMaxCooldown)) * 50);
+    const hudKey = `${Math.round(this.hp)}|${Math.round(this.energy)}|${Math.round(this.stamina)}|${this.isSprinting ? 1 : 0}|${this.dashTimer > 0 ? 1 : 0}|${dashPct}|${Math.round(this.flightFuel)}|${Math.round(this.reserveFlightBattery)}|${Math.ceil(this.weakenedTimer)}|${this.flying ? 1 : 0}|${this.gentleDescent ? 1 : 0}|${this.presentsCollected}|${this.kills}|${bossSpawned ? 1 : 0}|${this.bossDefeated ? 1 : 0}|${Math.round(bossHpVal)}|${nearPresent ? 1 : 0}`;
+    if (!force && hudKey === this.lastHudKey) return;
+    this.lastHudKey = hudKey;
+
     let objective = 'Defeat 6 Sock Monsters & the Washing Machine Boss.';
     if (this.bossDefeated) {
       objective =
@@ -5974,12 +5986,12 @@ export class ChristmasCityEngine {
       totalPresents: this.totalPresents,
       kills: this.kills,
       targetKills: this.targetKills,
-      bossSpawned: this.bossSpawned && Boolean(this.bossObj),
+      bossSpawned,
       bossDefeated: this.bossDefeated,
-      bossHp: this.bossObj ? Math.max(0, this.bossObj.hp) : 0,
+      bossHp: bossHpVal,
       bossMaxHp: this.bossObj ? this.bossObj.maxHp : 300,
       bossAttackLabel: this.bossObj && this.bossObj.labelTimer > 0 ? this.bossObj.attackLabel : 'BOSS',
-      nearPresent: this.isNearPresent(),
+      nearPresent,
       objective,
     });
   }
@@ -6108,13 +6120,41 @@ export class ChristmasCityEngine {
     this.canvas.addEventListener('webglcontextrestored', this.onContextRestored);
   }
 
+  private scheduleNextFrame(): void {
+    if (this.disposed) return;
+    if (!this.isSoftwareGl) {
+      this.rafId = window.requestAnimationFrame(this.animate);
+      return;
+    }
+    const gl = this.renderer.getContext() as WebGL2RenderingContext;
+    if (typeof gl.fenceSync === 'function') {
+      const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+      gl.flush();
+      const poll = () => {
+        if (this.disposed) return;
+        const state = sync && gl.getSyncParameter(sync, gl.SYNC_STATUS);
+        if (state === gl.UNSIGNALED) {
+          this.rafId = window.setTimeout(poll, 5);
+        } else {
+          if (sync) gl.deleteSync(sync);
+          this.rafId = window.setTimeout(() => this.animate(performance.now()), 80);
+        }
+      };
+      this.rafId = window.setTimeout(poll, 5);
+    } else {
+      this.rafId = window.requestAnimationFrame(this.animate);
+    }
+  }
+
   private animate = (now: number): void => {
     if (this.disposed) return;
-    this.rafId = window.requestAnimationFrame(this.animate);
     const dt = Math.min(0.05, (now - this.lastTime) / 1000);
     this.lastTime = now;
     // Skip heavy city simulation & re-rendering while paused so the Pause overlay stays silky smooth
-    if (this.mode === 'paused') return;
+    if (this.mode === 'paused') {
+      this.scheduleNextFrame();
+      return;
+    }
     this.elapsedTime += dt;
     if (this.auroraUniforms) {
       this.auroraUniforms.uTime.value = this.elapsedTime;
@@ -7034,7 +7074,7 @@ export class ChristmasCityEngine {
       }
 
       this.hudEmitAccum += dt;
-      if (this.hudEmitAccum >= 0.08) {
+      if (this.hudEmitAccum >= 0.12) {
         this.hudEmitAccum = 0;
         this.emitHud();
       }
@@ -7045,11 +7085,13 @@ export class ChristmasCityEngine {
     } else {
       this.renderer.render(this.scene, this.camera);
     }
+    this.scheduleNextFrame();
   };
 
   public dispose(): void {
     this.disposed = true;
     window.cancelAnimationFrame(this.rafId);
+    window.clearTimeout(this.rafId);
     window.removeEventListener('resize', this.onResize);
     this.canvas.removeEventListener('mousedown', this.onMouseDown);
     this.canvas.removeEventListener('contextmenu', this.onContextMenu);
