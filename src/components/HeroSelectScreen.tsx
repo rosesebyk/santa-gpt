@@ -13,7 +13,9 @@ import { cloneKingThor, disposeClonedKingThorMaterials } from '../game/loadKingT
 
 interface HeroSelectScreenProps {
   selectedHero: HeroId;
+  selectedLevel: 1 | 2;
   onSelectHero: (hero: HeroId) => void;
+  onSelectLevel: (level: 1 | 2) => void;
   onRevisitComic: () => void;
   onConfirmHero: () => void;
 }
@@ -22,7 +24,9 @@ type SelectTab = 'loadout' | 'defender' | 'abilities';
 
 export function HeroSelectScreen({
   selectedHero,
+  selectedLevel,
   onSelectHero,
+  onSelectLevel,
   onRevisitComic,
   onConfirmHero,
 }: HeroSelectScreenProps) {
@@ -567,7 +571,9 @@ export function HeroSelectScreen({
         {/* Top Bar */}
         <header className="flex flex-col items-center gap-1.5 pointer-events-auto">
           <div className="font-orbitron text-[10px] tracking-[0.28em] text-[#7dd3fc]/65 uppercase text-center">
-            PROLOGUE COMPLETE • DEPLOY TO CHRISTMAS CITY
+            {selectedLevel === 1
+              ? 'PROLOGUE COMPLETE • LEVEL 1: METRIC LAB'
+              : 'PROLOGUE COMPLETE • LEVEL 2: CHRISTMAS CITY'}
           </div>
           <div className="flex items-center gap-5 sm:gap-7">
             <button
@@ -806,7 +812,31 @@ export function HeroSelectScreen({
             <span>REVISIT COMIC</span>
           </button>
 
-          <div className="flex items-center gap-4 sm:gap-5">
+          <div className="flex flex-wrap items-center gap-3 sm:gap-4">
+            <div className="inline-flex items-center border border-[#4deeea]/40 bg-[#051424]/85 holo-clip-slant-sm overflow-hidden">
+              <button
+                type="button"
+                onClick={() => onSelectLevel(1)}
+                className={`px-3 py-2 font-orbitron text-[10px] font-bold tracking-[0.12em] transition-colors ${
+                  selectedLevel === 1
+                    ? 'bg-[#22b8cf]/35 text-white'
+                    : 'text-[#a5e1f8]/65 hover:text-white'
+                }`}
+              >
+                LVL 1: LAB
+              </button>
+              <button
+                type="button"
+                onClick={() => onSelectLevel(2)}
+                className={`px-3 py-2 font-orbitron text-[10px] font-bold tracking-[0.12em] transition-colors ${
+                  selectedLevel === 2
+                    ? 'bg-[#22b8cf]/35 text-white'
+                    : 'text-[#a5e1f8]/65 hover:text-white'
+                }`}
+              >
+                LVL 2: CITY
+              </button>
+            </div>
             <span
               id="selected-hero-label"
               className="font-orbitron text-[11px] tracking-[0.14em] text-[#a5e1f8]/80 whitespace-nowrap"

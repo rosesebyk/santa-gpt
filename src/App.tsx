@@ -16,6 +16,7 @@ export default function App() {
   const [screen, setScreen] = useState<ScreenId>('menu');
   const [comicInitialPage, setComicInitialPage] = useState(0);
   const [selectedHero, setSelectedHero] = useState<HeroId>('thoran');
+  const [level, setLevel] = useState<1 | 2>(1);
   const transitionTimerRef = useRef<number>(0);
 
   useEffect(() => {
@@ -24,8 +25,17 @@ export default function App() {
     };
   }, []);
 
+  const launchTransitionToGame = () => {
+    setScreen('transition');
+    window.clearTimeout(transitionTimerRef.current);
+    transitionTimerRef.current = window.setTimeout(() => {
+      setScreen('game');
+    }, 1250);
+  };
+
   const handleStart = () => {
     audioFx.init();
+    setLevel(1);
     setComicInitialPage(0);
     setScreen('comic');
   };
@@ -41,11 +51,13 @@ export default function App() {
 
   const handleConfirmHero = () => {
     audioFx.init();
-    setScreen('transition');
-    window.clearTimeout(transitionTimerRef.current);
-    transitionTimerRef.current = window.setTimeout(() => {
-      setScreen('game');
-    }, 1250);
+    launchTransitionToGame();
+  };
+
+  const handleNextLevel = () => {
+    audioFx.init();
+    setLevel(2);
+    launchTransitionToGame();
   };
 
   const handleSwitchHero = () => {
@@ -64,14 +76,21 @@ export default function App() {
       {screen === 'select' && (
         <HeroSelectScreen
           selectedHero={selectedHero}
+          selectedLevel={level}
           onSelectHero={setSelectedHero}
+          onSelectLevel={setLevel}
           onRevisitComic={handleRevisitComic}
           onConfirmHero={handleConfirmHero}
         />
       )}
-      {screen === 'transition' && <TransitionScreen hero={selectedHero} />}
+      {screen === 'transition' && <TransitionScreen hero={selectedHero} level={level} />}
       {screen === 'game' && (
-        <GameScreen hero={selectedHero} onSwitchHero={handleSwitchHero} />
+        <GameScreen
+          hero={selectedHero}
+          level={level}
+          onNextLevel={handleNextLevel}
+          onSwitchHero={handleSwitchHero}
+        />
       )}
     </div>
   );

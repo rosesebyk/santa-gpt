@@ -9,55 +9,72 @@ import type {
 } from '../data/storyData';
 import { audioFx } from '../game/audioFx';
 import { ChristmasCityEngine } from '../game/ChristmasCityEngine';
+import { MetricLabEngine } from '../game/MetricLabEngine';
 import { HoloPauseOverlay } from './HoloPauseOverlay';
+
+interface PlayableEngine {
+  setPaused(paused: boolean): void;
+  reset(hero: HeroId): void;
+  dispose(): void;
+}
 
 interface GameScreenProps {
   hero: HeroId;
+  level: 1 | 2;
+  onNextLevel: () => void;
   onSwitchHero: () => void;
 }
 
-const INITIAL_HUD: HudSnapshot = {
-  hp: 100,
-  maxHp: 100,
-  energy: 0,
-  specialReady: false,
-  stamina: 100,
-  sprinting: false,
-  dashing: false,
-  dashCooldownRatio: 1,
-  flightFuel: 100,
-  reserveFlightBattery: 100,
-  weakenedTimer: 0,
-  flying: false,
-  descending: false,
-  presentsCollected: 0,
-  totalPresents: 8,
-  kills: 0,
-  targetKills: 6,
-  bossSpawned: false,
-  bossDefeated: false,
-  bossHp: 300,
-  bossMaxHp: 300,
-  bossAttackLabel: '',
-  nearPresent: false,
-  objective: 'Defeat 6 Sock Monsters & the Washing Machine Boss.',
-};
+function getInitialHud(level: 1 | 2): HudSnapshot {
+  return {
+    level,
+    hp: 100,
+    maxHp: 100,
+    energy: 0,
+    specialReady: false,
+    stamina: 100,
+    sprinting: false,
+    dashing: false,
+    dashCooldownRatio: 1,
+    flightFuel: 100,
+    reserveFlightBattery: 100,
+    weakenedTimer: 0,
+    flying: false,
+    descending: false,
+    presentsCollected: 0,
+    totalPresents: level === 2 ? 8 : 0,
+    kills: 0,
+    targetKills: level === 2 ? 6 : 8,
+    bossSpawned: false,
+    bossDefeated: false,
+    bossHp: level === 2 ? 300 : 0,
+    bossMaxHp: level === 2 ? 300 : 1,
+    bossAttackLabel: '',
+    nearPresent: false,
+    objective:
+      level === 1
+        ? 'Clear Metric Lab: Defeat 8 Sock Monsters'
+        : 'Defeat 6 Sock Monsters & the Washing Machine Boss.',
+  };
+}
 
-export function GameScreen({ hero, onSwitchHero }: GameScreenProps) {
+export function GameScreen({ hero, level, onNextLevel, onSwitchHero }: GameScreenProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
-  const engineRef = useRef<ChristmasCityEngine | null>(null);
+  const engineRef = useRef<PlayableEngine | null>(null);
   const dialogueTimerRef = useRef<number>(0);
 
   const heroData = HOLO_HEROES[hero];
   const isThoran = hero === 'thoran';
   const isAmber = heroData.theme === 'amber';
 
-  const [hud, setHud] = useState<HudSnapshot>(INITIAL_HUD);
+  const [hud, setHud] = useState<HudSnapshot>(() => getInitialHud(level));
   const [overlay, setOverlay] = useState<GameOverlayState>('none');
   const [muted, setMuted] = useState(audioFx.muted);
   const [hintsVisible, setHintsVisible] = useState(true);
   const [dialogue, setDialogue] = useState<DialogueMessage | null>(null);
   const [damageFlashKey, setDamageFlashKey] = useState(0);
+  const [hitMarker, setHitMarker] = useState<{ key: number; isKill: boolean } | null>(null);
+  const hitMarkerTimerRef = useRef<number>(0);
   const [contextLost, setContextLost] = useState(false);
   const [avatarSrc, setAvatarSrc] = useState(heroData.avatarImg);
 
@@ -87,20 +104,37 @@ export function GameScreen({ hero, onSwitchHero }: GameScreenProps) {
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    let engine: ChristmasCityEngine | null = null;
+    setOverlay('none');
+    setContextLost(false);
+    setDialogue(null);
+    setHud(getInitialHud(level));
+
+    let engine: PlayableEngine | null = null;
+    const callbacks = {
+      onHudUpdate: (snapshot: HudSnapshot) => setHud(snapshot),
+      onDialogue: showDialogue,
+      onDamage: () => setDamageFlashKey((k) => k + 1),
+      onHitConfirm: (isKill: boolean) => {
+        setHitMarker({ key: Date.now() + Math.random(), isKill });
+        window.clearTimeout(hitMarkerTimerRef.current);
+        hitMarkerTimerRef.current = window.setTimeout(() => {
+          setHitMarker(null);
+        }, isKill ? 240 : 150);
+      },
+      onVictory: () => setOverlay('victory'),
+      onDefeat: () => setOverlay('defeat'),
+      onPauseRequest: () => {
+        engineRef.current?.setPaused(true);
+        setOverlay('paused');
+      },
+      onContextLost: (lost: boolean) => setContextLost(lost),
+    };
+
     try {
-      engine = new ChristmasCityEngine(canvas, hero, {
-        onHudUpdate: (snapshot) => setHud(snapshot),
-        onDialogue: showDialogue,
-        onDamage: () => setDamageFlashKey((k) => k + 1),
-        onVictory: () => setOverlay('victory'),
-        onDefeat: () => setOverlay('defeat'),
-        onPauseRequest: () => {
-          engineRef.current?.setPaused(true);
-          setOverlay('paused');
-        },
-        onContextLost: (lost) => setContextLost(lost),
-      });
+      engine =
+        level === 1
+          ? new MetricLabEngine(canvas, hero, callbacks)
+          : new ChristmasCityEngine(canvas, hero, callbacks);
       engineRef.current = engine;
     } catch {
       setContextLost(true);
@@ -108,10 +142,11 @@ export function GameScreen({ hero, onSwitchHero }: GameScreenProps) {
 
     return () => {
       window.clearTimeout(dialogueTimerRef.current);
+      window.clearTimeout(hitMarkerTimerRef.current);
       engine?.dispose();
       engineRef.current = null;
     };
-  }, [hero]);
+  }, [hero, level]);
 
   const handlePause = () => {
     if (overlay !== 'none') return;
@@ -218,7 +253,7 @@ export function GameScreen({ hero, onSwitchHero }: GameScreenProps) {
                 className="px-5 py-2 holo-clip-slant-sm font-orbitron text-[11px] font-bold tracking-[0.12em] text-[#030914]"
                 style={{ background: heroData.accentBrightCss }}
               >
-                RESTART LEVEL 1
+                RESTART LEVEL {level}
               </button>
               <button
                 type="button"
@@ -233,17 +268,48 @@ export function GameScreen({ hero, onSwitchHero }: GameScreenProps) {
         </div>
       )}
 
-      {/* Crosshair */}
+      {/* Crosshair + instant hit-marker confirmation */}
       {overlay === 'none' && (
         <div
           id="crosshair"
           aria-hidden="true"
           className="pointer-events-none fixed inset-0 flex items-center justify-center z-10"
         >
-          <div
-            className="w-2.5 h-2.5 rounded-full border-2 opacity-85"
-            style={{ borderColor: heroData.accentBrightCss, boxShadow: `0 0 8px ${heroData.glowRgba}` }}
-          />
+          <div className="relative flex items-center justify-center w-9 h-9">
+            <div
+              className="w-2.5 h-2.5 rounded-full border-2 opacity-90 transition-transform duration-75"
+              style={{
+                borderColor: hitMarker
+                  ? hitMarker.isKill
+                    ? '#fb7185'
+                    : '#ffffff'
+                  : heroData.accentBrightCss,
+                boxShadow: `0 0 10px ${hitMarker?.isKill ? 'rgba(244,63,94,0.85)' : heroData.glowRgba}`,
+                transform: hitMarker ? (hitMarker.isKill ? 'scale(1.35)' : 'scale(1.18)') : 'scale(1)',
+              }}
+            />
+            {hitMarker && (
+              <svg
+                key={hitMarker.key}
+                viewBox="0 0 36 36"
+                className="absolute inset-0 w-9 h-9"
+                style={{
+                  filter: `drop-shadow(0 0 6px ${hitMarker.isKill ? '#fb7185' : '#ffffff'})`,
+                }}
+              >
+                <g
+                  stroke={hitMarker.isKill ? '#fb7185' : '#ffffff'}
+                  strokeWidth={hitMarker.isKill ? 3 : 2.2}
+                  strokeLinecap="round"
+                >
+                  <line x1="6" y1="6" x2="12.5" y2="12.5" />
+                  <line x1="30" y1="6" x2="23.5" y2="12.5" />
+                  <line x1="6" y1="30" x2="12.5" y2="23.5" />
+                  <line x1="30" y1="30" x2="23.5" y2="23.5" />
+                </g>
+              </svg>
+            )}
+          </div>
         </div>
       )}
 
@@ -580,7 +646,7 @@ export function GameScreen({ hero, onSwitchHero }: GameScreenProps) {
                     boxShadow: `0 0 8px ${heroData.accentBrightCss}`,
                   }}
                 />
-                <span>OBJECTIVE</span>
+                <span>{level === 1 ? 'LEVEL 1 • METRIC LAB' : 'LEVEL 2 • OBJECTIVE'}</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <button
@@ -614,63 +680,79 @@ export function GameScreen({ hero, onSwitchHero }: GameScreenProps) {
               {hud.objective}
             </p>
 
-            <div className="relative grid grid-cols-2 gap-2.5">
+            {level === 1 ? (
               <div
-                className="px-3 py-1.5 bg-[#081a2e]/80 border holo-clip-slant-sm flex flex-col items-center gap-0.5"
+                className="relative px-3.5 py-2 bg-[#081a2e]/80 border holo-clip-slant-sm flex items-center justify-between"
                 style={{ borderColor: isAmber ? 'rgba(251,191,36,0.28)' : 'rgba(77,238,234,0.25)' }}
               >
-                <span className="font-orbitron text-[9px] font-bold tracking-[0.16em] text-[#a5e1f8]/75">
-                  PRESENTS
-                </span>
-                <span className="font-orbitron text-[13px] font-extrabold tabular-nums tracking-[0.08em] text-[#fb923c] [text-shadow:0_0_10px_rgba(251,146,60,0.4)]">
-                  {hud.presentsCollected} / {hud.totalPresents}
-                </span>
-              </div>
-              <div
-                className="px-3 py-1.5 bg-[#081a2e]/80 border holo-clip-slant-sm flex flex-col items-center gap-0.5"
-                style={{ borderColor: isAmber ? 'rgba(251,191,36,0.28)' : 'rgba(77,238,234,0.25)' }}
-              >
-                <span className="font-orbitron text-[9px] font-bold tracking-[0.16em] text-[#a5e1f8]/75">
-                  DEFEATED
+                <span className="font-orbitron text-[9.5px] font-bold tracking-[0.14em] text-[#a5e1f8]/80">
+                  SOCK MONSTERS DEFEATED
                 </span>
                 <span className="font-orbitron text-[13px] font-extrabold tabular-nums tracking-[0.08em] text-[#4deeea] [text-shadow:0_0_10px_rgba(77,238,234,0.45)]">
                   {Math.min(hud.kills, hud.targetKills)} / {hud.targetKills}
                 </span>
               </div>
-            </div>
+            ) : (
+              <>
+                <div className="relative grid grid-cols-2 gap-2.5">
+                  <div
+                    className="px-3 py-1.5 bg-[#081a2e]/80 border holo-clip-slant-sm flex flex-col items-center gap-0.5"
+                    style={{ borderColor: isAmber ? 'rgba(251,191,36,0.28)' : 'rgba(77,238,234,0.25)' }}
+                  >
+                    <span className="font-orbitron text-[9px] font-bold tracking-[0.16em] text-[#a5e1f8]/75">
+                      PRESENTS
+                    </span>
+                    <span className="font-orbitron text-[13px] font-extrabold tabular-nums tracking-[0.08em] text-[#fb923c] [text-shadow:0_0_10px_rgba(251,146,60,0.4)]">
+                      {hud.presentsCollected} / {hud.totalPresents}
+                    </span>
+                  </div>
+                  <div
+                    className="px-3 py-1.5 bg-[#081a2e]/80 border holo-clip-slant-sm flex flex-col items-center gap-0.5"
+                    style={{ borderColor: isAmber ? 'rgba(251,191,36,0.28)' : 'rgba(77,238,234,0.25)' }}
+                  >
+                    <span className="font-orbitron text-[9px] font-bold tracking-[0.16em] text-[#a5e1f8]/75">
+                      DEFEATED
+                    </span>
+                    <span className="font-orbitron text-[13px] font-extrabold tabular-nums tracking-[0.08em] text-[#4deeea] [text-shadow:0_0_10px_rgba(77,238,234,0.45)]">
+                      {Math.min(hud.kills, hud.targetKills)} / {hud.targetKills}
+                    </span>
+                  </div>
+                </div>
 
-            <div
-              className="relative mt-2 px-3 py-1.5 border holo-clip-slant-sm flex items-center justify-between"
-              style={{
-                background: hud.bossDefeated
-                  ? 'rgba(6, 44, 34, 0.78)'
-                  : hud.bossSpawned
-                    ? 'rgba(68, 12, 26, 0.84)'
-                    : 'rgba(8, 26, 46, 0.76)',
-                borderColor: hud.bossDefeated
-                  ? 'rgba(52, 211, 153, 0.55)'
-                  : hud.bossSpawned
-                    ? 'rgba(251, 113, 133, 0.7)'
-                    : isAmber
-                      ? 'rgba(251,191,36,0.25)'
-                      : 'rgba(77,238,234,0.22)',
-              }}
-            >
-              <span className="font-orbitron text-[9px] font-bold tracking-[0.14em] text-[#e2f5ff]/90">
-                FINAL BOSS • WASHING MACHINE
-              </span>
-              <span
-                className={`font-orbitron text-[10.5px] font-extrabold tabular-nums tracking-[0.06em] ${
-                  hud.bossDefeated
-                    ? 'text-[#34d399]'
-                    : hud.bossSpawned
-                      ? 'text-[#fb7185]'
-                      : 'text-[#a5e1f8]/70'
-                }`}
-              >
-                {hud.bossDefeated ? '1 / 1 ✓' : '0 / 1'}
-              </span>
-            </div>
+                <div
+                  className="relative mt-2 px-3 py-1.5 border holo-clip-slant-sm flex items-center justify-between"
+                  style={{
+                    background: hud.bossDefeated
+                      ? 'rgba(6, 44, 34, 0.78)'
+                      : hud.bossSpawned
+                        ? 'rgba(68, 12, 26, 0.84)'
+                        : 'rgba(8, 26, 46, 0.76)',
+                    borderColor: hud.bossDefeated
+                      ? 'rgba(52, 211, 153, 0.55)'
+                      : hud.bossSpawned
+                        ? 'rgba(251, 113, 133, 0.7)'
+                        : isAmber
+                          ? 'rgba(251,191,36,0.25)'
+                          : 'rgba(77,238,234,0.22)',
+                  }}
+                >
+                  <span className="font-orbitron text-[9px] font-bold tracking-[0.14em] text-[#e2f5ff]/90">
+                    FINAL BOSS • WASHING MACHINE
+                  </span>
+                  <span
+                    className={`font-orbitron text-[10.5px] font-extrabold tabular-nums tracking-[0.06em] ${
+                      hud.bossDefeated
+                        ? 'text-[#34d399]'
+                        : hud.bossSpawned
+                          ? 'text-[#fb7185]'
+                          : 'text-[#a5e1f8]/70'
+                    }`}
+                  >
+                    {hud.bossDefeated ? '1 / 1 ✓' : '0 / 1'}
+                  </span>
+                </div>
+              </>
+            )}
           </article>
         </section>
       </header>
@@ -761,15 +843,17 @@ export function GameScreen({ hero, onSwitchHero }: GameScreenProps) {
             </span>
             Special
           </span>
-          <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#d2eeff]/90">
-            <span
-              className="font-orbitron text-[9px] font-bold text-[#030914] px-1.5 py-0.5 rounded-[3px] tracking-[0.06em]"
-              style={{ background: keyBg, boxShadow: `0 0 8px ${heroData.glowRgba}` }}
-            >
-              E
+          {level === 2 && (
+            <span className="inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[#d2eeff]/90">
+              <span
+                className="font-orbitron text-[9px] font-bold text-[#030914] px-1.5 py-0.5 rounded-[3px] tracking-[0.06em]"
+                style={{ background: keyBg, boxShadow: `0 0 8px ${heroData.glowRgba}` }}
+              >
+                E
+              </span>
+              Collect
             </span>
-            Collect
-          </span>
+          )}
           <button
             type="button"
             onClick={() => setHintsVisible(false)}
@@ -811,9 +895,11 @@ export function GameScreen({ hero, onSwitchHero }: GameScreenProps) {
       {overlay !== 'none' && (
         <HoloPauseOverlay
           overlay={overlay}
+          level={level}
           hero={hero}
           hud={hud}
           onResume={handleResume}
+          onNextLevel={onNextLevel}
           onSwitchHero={onSwitchHero}
           onRestart={handleRestart}
         />

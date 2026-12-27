@@ -152,6 +152,7 @@ export const HEROES: HeroProfile[] = [
 ];
 
 export interface HudSnapshot {
+  level: 1 | 2;
   hp: number;
   maxHp: number;
   energy: number;

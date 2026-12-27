@@ -150,6 +150,7 @@ interface EngineCallbacks {
   onHudUpdate: (snapshot: HudSnapshot) => void;
   onDialogue: (speaker: string, text: string) => void;
   onDamage: () => void;
+  onHitConfirm?: (isKill: boolean) => void;
   onVictory: () => void;
   onDefeat: () => void;
   onPauseRequest: () => void;
@@ -342,6 +343,8 @@ export class ChristmasCityEngine {
 
   private colliders: BoxCollider[] = [];
   private disposableTextures: THREE.Texture[] = [];
+  private envRT: THREE.WebGLRenderTarget | null = null;
+  private maxAniso = 1;
   private haloTex: THREE.CanvasTexture;
   private warmGroundTex: THREE.CanvasTexture;
   private cyanGlowTex: THREE.CanvasTexture;
@@ -495,14 +498,23 @@ export class ChristmasCityEngine {
     this.renderer.shadowMap.enabled = !this.isSoftwareGl;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.98;
+    this.renderer.toneMappingExposure = 1.16;
+    this.maxAniso = this.isSoftwareGl
+      ? 1
+      : Math.min(4, this.renderer.capabilities.getMaxAnisotropy());
 
     this.scene = new THREE.Scene();
-    this.scene.background = new THREE.Color(0x020611);
-    // Keep the entire playable city, Clock Tower & cottages crystal clear; fade only far midnight horizon
-    this.scene.fog = new THREE.Fog(0x020611, 185, 390);
+    this.scene.background = new THREE.Color(0x0c1d3a);
+    // Keep the entire playable city crisp while adding luminous winter twilight depth on far ridges
+    this.scene.fog = new THREE.Fog(0x0e2242, 125, 315);
 
-    this.camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.1, 300);
+    if (!this.isSoftwareGl) {
+      this.envRT = this.createNightCityEnv();
+      this.scene.environment = this.envRT.texture;
+      this.scene.environmentIntensity = 0.85;
+    }
+
+    this.camera = new THREE.PerspectiveCamera(64, window.innerWidth / window.innerHeight, 0.1, 320);
     this.scene.add(this.camera);
 
     // Pre-generate shared procedural PBR textures
@@ -582,6 +594,40 @@ export class ChristmasCityEngine {
     }
   }
 
+  private createNightCityEnv(): THREE.WebGLRenderTarget {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    pmrem.compileEquirectangularShader();
+    const envScene = new THREE.Scene();
+    envScene.background = new THREE.Color(0x162947);
+
+    const addPanel = (color: number, w: number, h: number, pos: THREE.Vector3) => {
+      const mesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(w, h),
+        new THREE.MeshBasicMaterial({ color, side: THREE.DoubleSide })
+      );
+      mesh.position.copy(pos);
+      mesh.lookAt(0, 0, 0);
+      envScene.add(mesh);
+      return mesh;
+    };
+
+    const panels = [
+      addPanel(0xdcebff, 16, 16, new THREE.Vector3(0, 12, 0)),       // Luminous moonlit sky zenith
+      addPanel(0xfff6dc, 10, 10, new THREE.Vector3(10, 9, 8)),       // Crisp full moon highlight
+      addPanel(0xffbe6b, 14, 10, new THREE.Vector3(-11, 4, 9)),      // Warm golden Christmas plaza bounce
+      addPanel(0x3de8d0, 14, 8, new THREE.Vector3(-8, 7, -11)),      // Aurora borealis teal reflection
+      addPanel(0x52719e, 18, 18, new THREE.Vector3(0, -10, 0)),      // Bright moonlit snow bounce below
+    ];
+
+    const rt = pmrem.fromScene(envScene, 0.04);
+    panels.forEach((p) => {
+      p.geometry.dispose();
+      (p.material as THREE.Material).dispose();
+    });
+    pmrem.dispose();
+    return rt;
+  }
+
   private trackTex<T extends THREE.Texture>(tex: T): T {
     this.disposableTextures.push(tex);
     return tex;
@@ -620,29 +666,45 @@ export class ChristmasCityEngine {
     );
     this.scene.add(sky);
 
-    // Radiant winter full moon + soft atmospheric halo
+    // Radiant winter full moon + dual atmospheric glow halos
     const moonMesh = new THREE.Mesh(
-      new THREE.SphereGeometry(6.5, 20, 16),
-      new THREE.MeshBasicMaterial({ color: 0xfff8dc, fog: false })
+      new THREE.SphereGeometry(7.2, 24, 18),
+      new THREE.MeshBasicMaterial({ color: 0xfffbeb, fog: false })
     );
-    moonMesh.position.set(62, 86, -110);
+    moonMesh.position.set(62, 84, -112);
     this.scene.add(moonMesh);
 
     const moonHalo = new THREE.Sprite(
       new THREE.SpriteMaterial({
         map: this.haloTex,
+        color: 0xdbeafe,
         transparent: true,
-        opacity: 0.55,
+        opacity: 0.72,
         depthWrite: false,
         blending: THREE.AdditiveBlending,
         fog: false,
       })
     );
-    moonHalo.scale.set(42, 42, 1);
+    moonHalo.scale.set(56, 56, 1);
     moonHalo.position.copy(moonMesh.position);
     this.scene.add(moonHalo);
 
-    // Animated GLSL Aurora Borealis northern lights curtains rippling in the night sky
+    const moonCoreGlow = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: this.haloTex,
+        color: 0xfff4cc,
+        transparent: true,
+        opacity: 0.85,
+        depthWrite: false,
+        blending: THREE.AdditiveBlending,
+        fog: false,
+      })
+    );
+    moonCoreGlow.scale.set(24, 24, 1);
+    moonCoreGlow.position.copy(moonMesh.position);
+    this.scene.add(moonCoreGlow);
+
+    // Animated GLSL Aurora Borealis northern lights curtains rippling vibrantly across the twilight sky
     this.auroraUniforms = { uTime: { value: 0 } };
     const auroraMat = new THREE.ShaderMaterial({
       uniforms: this.auroraUniforms,
@@ -655,7 +717,7 @@ export class ChristmasCityEngine {
         void main() {
           vUv = uv;
           vec3 p = position;
-          p.z += sin(p.x * 0.045) * 8.0;
+          p.z += sin(p.x * 0.042) * 9.5;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
         }
       `,
@@ -663,33 +725,38 @@ export class ChristmasCityEngine {
         uniform float uTime;
         varying vec2 vUv;
         void main() {
-          float wave1 = sin(vUv.x * 11.0 + uTime * 0.35) * 0.5 + 0.5;
-          float wave2 = sin(vUv.x * 23.0 - uTime * 0.55 + 1.4) * 0.5 + 0.5;
-          float curtain = pow(1.0 - abs(vUv.y - 0.35) * 1.9, 2.2);
-          float alpha = clamp(curtain, 0.0, 1.0) * (0.28 + 0.52 * wave1 * wave2);
-          float edgeFade = smoothstep(0.0, 0.16, vUv.x) * smoothstep(1.0, 0.84, vUv.x);
-          vec3 col = mix(vec3(0.14, 0.85, 0.68), vec3(0.24, 0.48, 0.96), vUv.y + wave2 * 0.25);
-          gl_FragColor = vec4(col, alpha * edgeFade * 0.34);
+          float wave1 = sin(vUv.x * 11.0 + uTime * 0.42) * 0.5 + 0.5;
+          float wave2 = sin(vUv.x * 26.0 - uTime * 0.62 + 1.4) * 0.5 + 0.5;
+          float rays = sin(vUv.x * 68.0 + uTime * 0.9) * 0.5 + 0.5;
+          float curtain = pow(max(0.0, 1.0 - abs(vUv.y - 0.34) * 1.85), 1.9);
+          float alpha = curtain * (0.28 + 0.48 * wave1 * wave2 + 0.22 * rays * vUv.y);
+          float edgeFade = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
+          vec3 emerald = vec3(0.18, 0.96, 0.74);
+          vec3 cyan = vec3(0.24, 0.66, 1.0);
+          vec3 violet = vec3(0.56, 0.38, 0.98);
+          vec3 col = mix(emerald, cyan, smoothstep(0.15, 0.62, vUv.y + wave2 * 0.2));
+          col = mix(col, violet, smoothstep(0.58, 1.0, vUv.y));
+          gl_FragColor = vec4(col, alpha * edgeFade * 0.56);
         }
       `,
     });
-    const ribbon1 = new THREE.Mesh(new THREE.PlaneGeometry(240, 56, 36, 1), auroraMat);
+    const ribbon1 = new THREE.Mesh(new THREE.PlaneGeometry(250, 62, 36, 1), auroraMat);
     ribbon1.position.set(0, 68, -118);
     ribbon1.rotation.x = 0.28;
     this.scene.add(ribbon1);
 
-    const ribbon2 = new THREE.Mesh(new THREE.PlaneGeometry(200, 48, 32, 1), auroraMat);
-    ribbon2.position.set(-45, 76, -85);
+    const ribbon2 = new THREE.Mesh(new THREE.PlaneGeometry(210, 52, 32, 1), auroraMat);
+    ribbon2.position.set(-48, 76, -86);
     ribbon2.rotation.set(0.34, 0.55, 0);
     this.scene.add(ribbon2);
   }
 
   private buildLights(): void {
-    // Deep indigo night sky bounce so snow shadows stay dark and atmospheric
-    this.scene.add(new THREE.HemisphereLight(0x3a5f94, 0x10182b, 0.36));
+    // Luminous winter sky-to-snow bounce so shadows stay rich sapphire instead of crushed black
+    this.scene.add(new THREE.HemisphereLight(0x8bb8ed, 0x364c6e, 1.05));
 
-    // Crisp silver moonlight casting clean night shadows across the plaza
-    const moon = new THREE.DirectionalLight(0x9bc0f8, 0.68);
+    // Crisp silver-blue moonlight casting clean shadows across the square (sole shadow caster for smooth FPS)
+    const moon = new THREE.DirectionalLight(0xd8eaff, 1.25);
     moon.position.set(38, 66, 32);
     moon.castShadow = !this.isSoftwareGl;
     moon.shadow.mapSize.set(1024, 1024);
@@ -704,47 +771,50 @@ export class ChristmasCityEngine {
     moon.shadow.camera.bottom = -d;
     this.scene.add(moon);
 
-    // Core warm golden light pools (kept lean for smooth FPS; ground glow planes light the other storefronts!)
+    // Core warm golden holiday light pools illuminating cottages, tree, and glistening cobbles
     const warmPoolCoords: Array<[number, number, number, number, number]> = [
-      [0, 7.5, -5.5, 26, 34],      // Grand Tree centerpiece
-      [0, 11.5, -40, 22, 30],      // Clock Tower landmark glow
-      [-14, 5.2, 0, 16, 26],       // West plaza shops
-      [16, 5.0, 0, 16, 26],        // East plaza & frozen skating pond
-      [-48.5, 5.5, 0, 18, 28],     // Winter Park
-      [45.5, 5.0, 0, 18, 26],      // Station 1 platform
+      [0, 8.0, -5.5, 42, 42],      // Grand Tree centerpiece
+      [0, 12.0, -40, 34, 38],      // Clock Tower landmark glow
+      [-14, 5.8, 0, 28, 32],       // West plaza shops
+      [16, 5.6, 0, 28, 32],        // East plaza & frozen skating pond
+      [-48.5, 6.0, 0, 28, 34],     // Winter Park
+      [45.5, 5.6, 0, 28, 32],      // Station 1 platform
     ];
     warmPoolCoords.forEach(([lx, ly, lz, intensity, dist]) => {
-      const pt = new THREE.PointLight(0xffb259, intensity, dist, 1.75);
+      const pt = new THREE.PointLight(0xffb866, intensity, dist, 1.55);
       pt.position.set(lx, ly, lz);
       this.scene.add(pt);
     });
 
-    // Subtle cool northern-lights edge rim from behind the alpine ridge
-    const rimLight = new THREE.DirectionalLight(0x2878bd, 0.2);
-    rimLight.position.set(-45, 24, -40);
+    // Warm golden edge rim light from opposite the moon for cinematic warm-vs-cool depth
+    const rimLight = new THREE.DirectionalLight(0xffcb80, 0.44);
+    rimLight.position.set(-42, 26, -34);
     this.scene.add(rimLight);
   }
 
   private buildWorld(): void {
     const snowTex = this.trackTex(createSnowGroundTexture());
     snowTex.repeat.set(14, 14);
+    snowTex.anisotropy = this.maxAniso;
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(310, 310),
-      new THREE.MeshStandardMaterial({ map: snowTex, roughness: 0.9, metalness: 0.02 })
+      new THREE.MeshStandardMaterial({ map: snowTex, roughness: 0.78, metalness: 0.04 })
     );
     ground.rotation.x = -Math.PI / 2;
     ground.receiveShadow = true;
     this.scene.add(ground);
 
-    // Intersecting wet-sheen cobblestone snowy roads with stone bump relief (full outer ring network!)
+    // Intersecting wet-sheen cobblestone snowy roads with crisp stone bump relief (full outer ring network!)
+    this.cobbleBumpTex.anisotropy = this.maxAniso;
     const roadTexNS = this.trackTex(createCobbleRoadTexture());
     roadTexNS.repeat.set(1, 12);
+    roadTexNS.anisotropy = this.maxAniso;
     const roadMatNS = new THREE.MeshStandardMaterial({
       map: roadTexNS,
       bumpMap: this.cobbleBumpTex,
-      bumpScale: 0.09,
-      roughness: 0.44,
-      metalness: 0.24,
+      bumpScale: 0.14,
+      roughness: 0.34,
+      metalness: 0.32,
     });
     const roadNS = new THREE.Mesh(new THREE.PlaneGeometry(9.6, 196), roadMatNS);
     roadNS.rotation.x = -Math.PI / 2;
@@ -756,12 +826,13 @@ export class ChristmasCityEngine {
     roadTexEW.rotation = Math.PI / 2;
     roadTexEW.center.set(0.5, 0.5);
     roadTexEW.repeat.set(1, 12);
+    roadTexEW.anisotropy = this.maxAniso;
     const roadMatEW = new THREE.MeshStandardMaterial({
       map: roadTexEW,
       bumpMap: this.cobbleBumpTex,
-      bumpScale: 0.09,
-      roughness: 0.44,
-      metalness: 0.24,
+      bumpScale: 0.14,
+      roughness: 0.34,
+      metalness: 0.32,
     });
     const roadEW = new THREE.Mesh(new THREE.PlaneGeometry(196, 9.6), roadMatEW);
     roadEW.rotation.x = -Math.PI / 2;
@@ -3997,10 +4068,10 @@ export class ChristmasCityEngine {
       new THREE.CircleGeometry(radius - 0.15, 28),
       new THREE.MeshStandardMaterial({
         map: this.icePondTex,
-        roughness: 0.06,
-        metalness: 0.65,
+        roughness: 0.08,
+        metalness: 0.58,
         emissive: 0x0c4a6e,
-        emissiveIntensity: 0.22,
+        emissiveIntensity: 0.34,
       })
     );
     ice.rotation.x = -Math.PI / 2;
@@ -4547,8 +4618,8 @@ export class ChristmasCityEngine {
     const snow = new THREE.Points(
       geo,
       new THREE.PointsMaterial({
-        map: this.trackTex(createRadialTexture('rgba(255,255,255,0.95)', 'rgba(255,255,255,0)')),
-        size: 0.48,
+        map: this.trackTex(createRadialTexture('rgba(255,255,255,0.98)', 'rgba(220,238,255,0)')),
+        size: 0.58,
         transparent: true,
         depthWrite: false,
       })
@@ -4799,10 +4870,10 @@ export class ChristmasCityEngine {
     } else {
       this.vmHammerSlot = null;
       this.vmHammerFallback = null;
-      // IRUMBU MAN: Sculpted beveled-plate candy-crimson & gold Repulsor Gauntlet viewmodel
+      // IRUMBU MAN: Sculpted beveled-plate candy-crimson & gold Repulsor Gauntlet viewmodel (sleek FPS scale)
       const parts = createIrumbuGauntletViewmodel();
-      parts.root.position.set(-0.24, 0.14, 0.04);
-      parts.root.scale.setScalar(0.95);
+      parts.root.position.set(-0.08, 0.02, -0.02);
+      parts.root.scale.setScalar(0.56);
       this.irumbuParts = parts;
       this.irumbuFireTime = -1;
       vm.add(parts.root);
@@ -4902,18 +4973,20 @@ export class ChristmasCityEngine {
     const g = new THREE.Group();
     const bodyMat = new THREE.MeshStandardMaterial({
       map: this.bossChassisTex,
-      metalness: 0.78,
-      roughness: 0.3,
+      metalness: 0.62,
+      roughness: 0.28,
+      emissive: 0x162438,
+      emissiveIntensity: 0.22,
     });
     const chromeMat = new THREE.MeshStandardMaterial({
-      color: 0xcbd5e1,
-      metalness: 0.92,
-      roughness: 0.16,
+      color: 0xe2e8f0,
+      metalness: 0.88,
+      roughness: 0.14,
     });
     const darkMetalMat = new THREE.MeshStandardMaterial({
-      color: 0x0f172a,
-      metalness: 0.75,
-      roughness: 0.35,
+      color: 0x1e293b,
+      metalness: 0.72,
+      roughness: 0.32,
     });
 
     // Heavy damper piston legs & bolted feet
@@ -5061,18 +5134,40 @@ export class ChristmasCityEngine {
     const armR = makeArm(1);
     g.add(armL, armR);
 
+    // Glowing cyan energy ring framing the spinning drum + crimson arena danger ring under the boss
+    const drumGlowRing = new THREE.Mesh(
+      new THREE.TorusGeometry(1.52, 0.08, 8, 28),
+      new THREE.MeshBasicMaterial({ color: 0x7df5f4, transparent: true, opacity: 0.85 })
+    );
+    drumGlowRing.position.set(0, 2.65, 2.02);
+    g.add(drumGlowRing);
+
+    const dangerRing = new THREE.Mesh(
+      new THREE.RingGeometry(3.2, 3.65, 36),
+      new THREE.MeshBasicMaterial({
+        color: 0xf43f5e,
+        side: THREE.DoubleSide,
+        transparent: true,
+        opacity: 0.65,
+        depthWrite: false,
+      })
+    );
+    dangerRing.rotation.x = -Math.PI / 2;
+    dangerRing.position.y = 0.12;
+    g.add(dangerRing);
+
     // Tall translucent crimson beacon beam so the Giant Washing Machine boss is always easy to spot
     const beacon = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.55, 1.35, 38, 12, 1, true),
+      new THREE.CylinderGeometry(0.55, 1.45, 42, 12, 1, true),
       new THREE.MeshBasicMaterial({
         color: 0xf43f5e,
         transparent: true,
-        opacity: 0.22,
+        opacity: 0.28,
         side: THREE.DoubleSide,
         depthWrite: false,
       })
     );
-    beacon.position.set(0, 22, 0);
+    beacon.position.set(0, 24, 0);
     g.add(beacon);
 
     g.position.set(0, 0, -24);
@@ -5106,35 +5201,125 @@ export class ChristmasCityEngine {
 
   private spawnImpactRing(pos: THREE.Vector3, color: number, maxRadius: number): void {
     const ring = new THREE.Mesh(
-      new THREE.RingGeometry(0.35, 0.72, 24),
+      new THREE.RingGeometry(0.32, 0.78, 28),
       new THREE.MeshBasicMaterial({
         color,
         side: THREE.DoubleSide,
         transparent: true,
-        opacity: 0.85,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
       })
     );
     ring.rotation.x = -Math.PI / 2;
     ring.position.set(pos.x, Math.max(0.15, pos.y), pos.z);
+    ring.userData.fadeOut = true;
+    ring.userData.baseOpacity = 0.92;
     this.scene.add(ring);
-    this.vfxList.push({ mesh: ring, life: 0.32, maxLife: 0.32, scaleGrow: maxRadius });
+    this.vfxList.push({ mesh: ring, life: 0.34, maxLife: 0.34, scaleGrow: maxRadius });
   }
 
   private spawnBurstParticles(pos: THREE.Vector3, color: number, count: number): void {
     for (let i = 0; i < count; i++) {
+      const sz = 0.14 + Math.random() * 0.12;
       const p = new THREE.Mesh(
-        new THREE.BoxGeometry(0.18, 0.18, 0.18),
-        new THREE.MeshBasicMaterial({ color })
+        new THREE.OctahedronGeometry(sz, 0),
+        new THREE.MeshBasicMaterial({
+          color: i % 3 === 0 ? 0xffffff : color,
+          transparent: true,
+          opacity: 0.95,
+          blending: THREE.AdditiveBlending,
+          depthWrite: false,
+        })
       );
       p.position.copy(pos);
+      p.userData.fadeOut = true;
+      p.userData.baseOpacity = 0.95;
+      p.userData.shrinkOut = true;
       this.scene.add(p);
-      this.vfxList.push({ mesh: p, life: 0.38, maxLife: 0.38 });
+      this.vfxList.push({ mesh: p, life: 0.34 + Math.random() * 0.16, maxLife: 0.5 });
       p.userData.vel = new THREE.Vector3(
-        (Math.random() - 0.5) * 7,
-        2 + Math.random() * 5,
-        (Math.random() - 0.5) * 7
+        (Math.random() - 0.5) * 9.5,
+        2.5 + Math.random() * 5.8,
+        (Math.random() - 0.5) * 9.5
       );
     }
+  }
+
+  private spawnLightningBolt(target: THREE.Vector3, color = 0x7df5f4): void {
+    const group = new THREE.Group();
+    const mat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.95,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+    });
+    const segs = 5;
+    let cur = new THREE.Vector3(target.x + (Math.random() - 0.5) * 0.8, target.y + 8.5, target.z + (Math.random() - 0.5) * 0.8);
+    for (let i = 0; i < segs; i++) {
+      const t = (i + 1) / segs;
+      const next = new THREE.Vector3(
+        target.x + (Math.random() - 0.5) * (1.2 * (1 - t)),
+        target.y + 8.5 * (1 - t),
+        target.z + (Math.random() - 0.5) * (1.2 * (1 - t))
+      );
+      const dir = next.clone().sub(cur);
+      const len = dir.length();
+      const seg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.13, len, 5), mat);
+      seg.position.copy(cur).add(next).multiplyScalar(0.5);
+      seg.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), dir.normalize());
+      group.add(seg);
+      cur = next;
+    }
+    group.userData.fadeOut = true;
+    group.userData.baseOpacity = 0.95;
+    this.scene.add(group);
+    this.vfxList.push({ mesh: group, life: 0.2, maxLife: 0.2 });
+  }
+
+  private createEnergyBolt(
+    coreHex: number,
+    haloColor: number,
+    dir: THREE.Vector3,
+    scale = 1
+  ): THREE.Group {
+    const bolt = new THREE.Group();
+    const core = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.14 * scale, 0.95 * scale, 5, 8),
+      new THREE.MeshBasicMaterial({ color: 0xffffff })
+    );
+    core.rotation.x = Math.PI / 2;
+    bolt.add(core);
+
+    const sheath = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.24 * scale, 1.1 * scale, 5, 8),
+      new THREE.MeshBasicMaterial({
+        color: coreHex,
+        transparent: true,
+        opacity: 0.82,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    sheath.rotation.x = Math.PI / 2;
+    bolt.add(sheath);
+
+    const halo = new THREE.Sprite(
+      new THREE.SpriteMaterial({
+        map: haloColor === 0x5ed9d7 ? this.cyanGlowTex : this.haloTex,
+        color: haloColor,
+        transparent: true,
+        opacity: 0.9,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
+    );
+    halo.scale.set(1.65 * scale, 1.65 * scale, 1);
+    bolt.add(halo);
+
+    bolt.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, 1), dir.clone().normalize());
+    return bolt;
   }
 
   private clearDynamicEntities(): void {
@@ -5340,6 +5525,7 @@ export class ChristmasCityEngine {
     chargesSpecial = true
   ): boolean {
     let hitAny = false;
+    let killedAny = false;
     let chargeGain = 0;
 
     this.enemies.forEach((e) => {
@@ -5350,24 +5536,24 @@ export class ChristmasCityEngine {
       if (hDist < radius && inHeight) {
         hitAny = true;
         e.hp -= dmg;
-        e.hitFlash = 0.14;
+        e.hitFlash = 0.16;
         e.bodyMat.emissive.setHex(0xffffff);
-        e.bodyMat.emissiveIntensity = 0.85;
+        e.bodyMat.emissiveIntensity = 1.05;
         chargeGain += 12;
         audioFx.play('hit');
-        // Crisp knockback nudge away from impact
+        // Crisp knockback push away from impact
         if (hDist > 0.01) {
-          e.mesh.position.x += ((e.mesh.position.x - center.x) / hDist) * 0.45;
-          e.mesh.position.z += ((e.mesh.position.z - center.z) / hDist) * 0.45;
+          e.mesh.position.x += ((e.mesh.position.x - center.x) / hDist) * 0.78;
+          e.mesh.position.z += ((e.mesh.position.z - center.z) / hDist) * 0.78;
         }
         if (e.hp <= 0) {
           e.dead = true;
+          killedAny = true;
           chargeGain += 15;
-          this.spawnBurstParticles(
-            e.mesh.position.clone().add(new THREE.Vector3(0, 1, 0)),
-            e.baseColor,
-            10
-          );
+          this.cameraShake = Math.max(this.cameraShake, 0.12);
+          const burstPos = e.mesh.position.clone().add(new THREE.Vector3(0, 1.1, 0));
+          this.spawnBurstParticles(burstPos, e.baseColor, 14);
+          this.spawnImpactRing(new THREE.Vector3(burstPos.x, 0.25, burstPos.z), e.baseColor, 3.4);
           this.scene.remove(e.mesh);
           this.kills++;
           if (this.kills >= this.targetKills && !this.bossSpawned) {
@@ -5388,34 +5574,39 @@ export class ChristmasCityEngine {
         this.bossObj.hp -= dmg;
         this.bossObj.hitFlash = 0.14;
         this.bossObj.bodyMat.emissive.setHex(0x5ed9d7);
-        this.bossObj.bodyMat.emissiveIntensity = 0.65;
+        this.bossObj.bodyMat.emissiveIntensity = 0.85;
         chargeGain += 14;
         audioFx.play('hit');
-      if (this.bossObj.hp <= 0) {
-        this.spawnBurstParticles(
-          this.bossObj.mesh.position.clone().add(new THREE.Vector3(0, 2.5, 0)),
-          0x5ed9d7,
-          18
-        );
-        this.scene.remove(this.bossObj.mesh);
-        this.bossObj = null;
-        this.bossHazards.forEach((h) => {
-          this.scene.remove(h.warningMesh);
-          if (h.activeMesh) this.scene.remove(h.activeMesh);
-        });
-        this.bossHazards = [];
-        this.bossDefeated = true;
-        const won = this.checkVictoryCondition();
-        if (!won) {
-          const remaining = this.totalPresents - this.presentsCollected;
-          this.callbacks.onDialogue(
-            this.hero === 'thoran' ? 'THORAN' : 'IRUMBU MAN',
-            `Giant Washing Machine defeated! Collect the remaining ${remaining} present${remaining === 1 ? '' : 's'} to finish!`
-          );
+        if (this.bossObj.hp <= 0) {
+          killedAny = true;
+          this.cameraShake = Math.max(this.cameraShake, 0.34);
+          const bp = this.bossObj.mesh.position.clone().add(new THREE.Vector3(0, 2.5, 0));
+          this.spawnBurstParticles(bp, 0x5ed9d7, 24);
+          this.spawnBurstParticles(bp, 0xfbbf24, 16);
+          this.spawnImpactRing(new THREE.Vector3(bp.x, 0.35, bp.z), 0x7df5f4, 9.5);
+          this.scene.remove(this.bossObj.mesh);
+          this.bossObj = null;
+          this.bossHazards.forEach((h) => {
+            this.scene.remove(h.warningMesh);
+            if (h.activeMesh) this.scene.remove(h.activeMesh);
+          });
+          this.bossHazards = [];
+          this.bossDefeated = true;
+          const won = this.checkVictoryCondition();
+          if (!won) {
+            const remaining = this.totalPresents - this.presentsCollected;
+            this.callbacks.onDialogue(
+              this.hero === 'thoran' ? 'THORAN' : 'IRUMBU MAN',
+              `Giant Washing Machine defeated! Collect the remaining ${remaining} present${remaining === 1 ? '' : 's'} to finish!`
+            );
+          }
+          this.emitHud();
         }
-        this.emitHud();
       }
-      }
+    }
+
+    if (hitAny) {
+      this.callbacks.onHitConfirm?.(killedAny);
     }
 
     if (chargesSpecial && chargeGain > 0) {
@@ -5442,26 +5633,29 @@ export class ChristmasCityEngine {
 
     if (this.hero === 'thoran') {
       audioFx.play('hammer');
+      this.cameraShake = Math.max(this.cameraShake, 0.055);
       const strikePos = this.playerGroup.position.clone().add(new THREE.Vector3(0, 1.15, 0)).addScaledVector(dir, 2.6);
-      this.spawnImpactRing(new THREE.Vector3(strikePos.x, 0.35, strikePos.z), 0x5ed9d7, 3.2);
+      this.spawnImpactRing(new THREE.Vector3(strikePos.x, 0.32, strikePos.z), 0x5ed9d7, 3.8);
+      this.spawnImpactRing(new THREE.Vector3(strikePos.x, 0.36, strikePos.z), 0xffffff, 2.2);
       const hit = this.damageEnemiesInRadius(strikePos, 4.4, this.getEffectiveDamage(40), true);
       if (hit) {
-        this.spawnBurstParticles(strikePos, 0x7df5f4, 8);
+        this.cameraShake = Math.max(this.cameraShake, 0.11);
+        this.spawnLightningBolt(strikePos, 0x7df5f4);
+        this.spawnBurstParticles(strikePos, 0x7df5f4, 12);
       }
     } else {
       audioFx.play('repulsor');
-      const m = new THREE.Mesh(
-        new THREE.SphereGeometry(0.28, 12, 12),
-        new THREE.MeshBasicMaterial({ color: 0xfef08a })
-      );
-      m.position
+      this.cameraShake = Math.max(this.cameraShake, 0.032);
+      const bolt = this.createEnergyBolt(0xfbbf24, 0xfef08a, dir, 1.0);
+      bolt.position
         .copy(this.camera.position)
-        .addScaledVector(dir, 0.9)
+        .addScaledVector(dir, 1.15)
         .add(new THREE.Vector3(0, -0.22, 0));
-      this.scene.add(m);
+      this.scene.add(bolt);
+      this.spawnBurstParticles(bolt.position.clone(), 0x7df5f4, 4);
       this.projectiles.push({
-        mesh: m,
-        vel: dir.clone().multiplyScalar(38),
+        mesh: bolt,
+        vel: dir.clone().multiplyScalar(42),
         dmg: this.getEffectiveDamage(32),
         life: 1.6,
         fromPlayer: true,
@@ -5479,6 +5673,7 @@ export class ChristmasCityEngine {
     if (this.hero === 'thoran') {
       // Mjolnir Throw long-range attack using real loaded 3D GLB hammer
       audioFx.play('mjolnir_throw');
+      this.cameraShake = Math.max(this.cameraShake, 0.06);
       let thrownMesh: THREE.Object3D;
       if (this.mjolnirProjTemplate) {
         const proj = new THREE.Group();
@@ -5492,10 +5687,10 @@ export class ChristmasCityEngine {
             transparent: true,
             depthWrite: false,
             blending: THREE.AdditiveBlending,
-            opacity: 0.82,
+            opacity: 0.92,
           })
         );
-        trailHalo.scale.set(1.5, 1.5, 1);
+        trailHalo.scale.set(2.1, 2.1, 1);
         trailHalo.position.copy(this.mjolnirVmHeadCenter).multiplyScalar(1.1);
         proj.add(trailHalo);
         thrownMesh = proj;
@@ -5512,7 +5707,7 @@ export class ChristmasCityEngine {
       this.scene.add(thrownMesh);
       this.projectiles.push({
         mesh: thrownMesh,
-        vel: dir.clone().multiplyScalar(34),
+        vel: dir.clone().multiplyScalar(36),
         dmg: this.getEffectiveDamage(46),
         life: 2.0,
         fromPlayer: true,
@@ -5520,21 +5715,20 @@ export class ChristmasCityEngine {
     } else {
       // Dual Solar Salvo long-range attack
       audioFx.play('repulsor');
+      this.cameraShake = Math.max(this.cameraShake, 0.055);
       const right = new THREE.Vector3(Math.cos(this.camYaw), 0, -Math.sin(this.camYaw));
-      [-0.25, 0.25].forEach((offset) => {
-        const bolt = new THREE.Mesh(
-          new THREE.SphereGeometry(0.26, 10, 10),
-          new THREE.MeshBasicMaterial({ color: 0xf97316 })
-        );
+      [-0.28, 0.28].forEach((offset) => {
+        const bolt = this.createEnergyBolt(0xf97316, 0xfbbf24, dir, 1.15);
         bolt.position
           .copy(this.camera.position)
-          .addScaledVector(dir, 0.95)
+          .addScaledVector(dir, 1.1)
           .addScaledVector(right, offset)
           .add(new THREE.Vector3(0, -0.22, 0));
         this.scene.add(bolt);
+        this.spawnBurstParticles(bolt.position.clone(), 0xfbbf24, 3);
         this.projectiles.push({
           mesh: bolt,
-          vel: dir.clone().multiplyScalar(42),
+          vel: dir.clone().multiplyScalar(46),
           dmg: this.getEffectiveDamage(28),
           life: 1.8,
           fromPlayer: true,
@@ -5556,23 +5750,33 @@ export class ChristmasCityEngine {
     this.specialCooldown = 1.1;
     this.viewmodelSwing = 1.35;
     this.vmFlare = 2.0;
-    this.cameraShake = Math.max(this.cameraShake, 0.22);
+    this.cameraShake = Math.max(this.cameraShake, 0.28);
     const dir = this.getLookDir();
     audioFx.play('ultimate');
 
     const color = this.hero === 'thoran' ? 0x7df5f4 : 0xfbbf24;
     const strikePos = this.playerGroup.position.clone().addScaledVector(dir, 7.5);
     const pillar = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.9, 1.8, 28, 12),
-      new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.92 })
+      new THREE.CylinderGeometry(1.0, 2.1, 30, 14),
+      new THREE.MeshBasicMaterial({
+        color,
+        transparent: true,
+        opacity: 0.92,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false,
+      })
     );
-    pillar.position.set(strikePos.x, 14, strikePos.z);
+    pillar.position.set(strikePos.x, 15, strikePos.z);
+    pillar.userData.fadeOut = true;
+    pillar.userData.baseOpacity = 0.92;
     this.scene.add(pillar);
-    this.vfxList.push({ mesh: pillar, life: 0.52, maxLife: 0.52 });
-    this.spawnImpactRing(new THREE.Vector3(strikePos.x, 0.18, strikePos.z), color, 8.2);
-    this.spawnImpactRing(new THREE.Vector3(strikePos.x, 0.35, strikePos.z), 0xffffff, 6.2);
-    this.spawnBurstParticles(new THREE.Vector3(strikePos.x, 1.8, strikePos.z), color, 18);
-    this.damageEnemiesInRadius(strikePos, 8.0, this.getEffectiveDamage(120), false);
+    this.vfxList.push({ mesh: pillar, life: 0.56, maxLife: 0.56 });
+    this.spawnLightningBolt(new THREE.Vector3(strikePos.x, 0.2, strikePos.z), color);
+    this.spawnLightningBolt(new THREE.Vector3(strikePos.x + 1.2, 0.2, strikePos.z - 0.8), 0xffffff);
+    this.spawnImpactRing(new THREE.Vector3(strikePos.x, 0.18, strikePos.z), color, 9.2);
+    this.spawnImpactRing(new THREE.Vector3(strikePos.x, 0.35, strikePos.z), 0xffffff, 6.8);
+    this.spawnBurstParticles(new THREE.Vector3(strikePos.x, 1.8, strikePos.z), color, 24);
+    this.damageEnemiesInRadius(strikePos, 8.2, this.getEffectiveDamage(120), false);
     this.emitHud();
   }
 
@@ -5752,6 +5956,7 @@ export class ChristmasCityEngine {
     }
 
     this.callbacks.onHudUpdate({
+      level: 2,
       hp: this.hp,
       maxHp: this.maxHp,
       energy: this.energy,
@@ -6493,8 +6698,8 @@ export class ChristmasCityEngine {
         if (this.bossObj.hitFlash > 0) {
           this.bossObj.hitFlash -= dt;
           if (this.bossObj.hitFlash <= 0) {
-            this.bossObj.bodyMat.emissive.setHex(0x000000);
-            this.bossObj.bodyMat.emissiveIntensity = 0;
+            this.bossObj.bodyMat.emissive.setHex(0x162438);
+            this.bossObj.bodyMat.emissiveIntensity = 0.22;
           }
         }
         const toPlayer = this.playerGroup.position.clone().sub(this.bossObj.mesh.position).setY(0);
@@ -6668,6 +6873,22 @@ export class ChristmasCityEngine {
           const s = 1 + progress * v.scaleGrow;
           v.mesh.scale.set(s, s, 1);
         }
+        if (v.mesh.userData.shrinkOut) {
+          const s = Math.max(0.05, 1 - progress * 0.92);
+          v.mesh.scale.setScalar(s);
+        }
+        if (v.mesh.userData.fadeOut) {
+          const baseOp = (v.mesh.userData.baseOpacity as number) ?? 0.9;
+          const op = Math.max(0, baseOp * (1 - progress * progress));
+          v.mesh.traverse((child) => {
+            if (child instanceof THREE.Mesh) {
+              const mats = Array.isArray(child.material) ? child.material : [child.material];
+              mats.forEach((m) => {
+                if ('opacity' in m) m.opacity = op;
+              });
+            }
+          });
+        }
         const vel = v.mesh.userData.vel as THREE.Vector3 | undefined;
         if (vel) {
           if (!v.mesh.userData.noGravity) vel.y -= 14 * dt;
@@ -6675,11 +6896,17 @@ export class ChristmasCityEngine {
         }
         if (v.life <= 0) {
           this.scene.remove(v.mesh);
-          if (v.mesh instanceof THREE.Mesh) {
-            v.mesh.geometry?.dispose();
-            if (Array.isArray(v.mesh.material)) v.mesh.material.forEach((m) => m.dispose());
-            else v.mesh.material?.dispose();
-          }
+          v.mesh.traverse((child) => {
+            if (child instanceof THREE.Mesh && !child.userData?.sharedAsset) {
+              child.geometry?.dispose();
+              const mats = Array.isArray(child.material) ? child.material : [child.material];
+              mats.forEach((m) => {
+                if (m && !m.userData?.sharedTexture) m.dispose();
+              });
+            } else if (child instanceof THREE.Sprite) {
+              child.material.dispose();
+            }
+          });
           this.vfxList.splice(i, 1);
         }
       }
@@ -6741,9 +6968,9 @@ export class ChristmasCityEngine {
         } else {
           // Irumbu Man sculpted repulsor gauntlet flight tilt + recoil
           this.viewmodelGroup.position.set(
-            0.36 + bobX,
-            -0.3 + breathe + Math.abs(bobY) * 0.4 - swingCurve * 0.045 - this.flyBlend * 0.04,
-            -0.56 + swingCurve * 0.12
+            0.34 + bobX,
+            -0.31 + breathe + Math.abs(bobY) * 0.4 - swingCurve * 0.04 - this.flyBlend * 0.03,
+            -0.58 + swingCurve * 0.1
           );
           this.viewmodelGroup.rotation.set(
             -swingCurve * 0.18 + this.flyBlend * 0.32,
@@ -6845,6 +7072,8 @@ export class ChristmasCityEngine {
       this.mjolnirProjTemplate = null;
     }
     this.disposableTextures.forEach((tex) => tex.dispose());
+    this.envRT?.dispose();
+    this.envRT = null;
     this.composer?.dispose();
     this.renderer.dispose();
   }

@@ -12,9 +12,11 @@ import { cloneKingThor, disposeClonedKingThorMaterials } from '../game/loadKingT
 
 interface HoloPauseOverlayProps {
   overlay: Exclude<GameOverlayState, 'none'>;
+  level: 1 | 2;
   hero: HeroId;
   hud: HudSnapshot;
   onResume: () => void;
+  onNextLevel?: () => void;
   onSwitchHero: () => void;
   onRestart: () => void;
 }
@@ -44,9 +46,11 @@ interface ActiveProjectile {
 
 export function HoloPauseOverlay({
   overlay,
+  level,
   hero,
   hud,
   onResume,
+  onNextLevel,
   onSwitchHero,
   onRestart,
 }: HoloPauseOverlayProps) {
@@ -576,19 +580,25 @@ export function HoloPauseOverlay({
     };
   };
 
+  const areaLabel = level === 1 ? 'LEVEL 1 • METRIC LAB' : 'LEVEL 2 • CHRISTMAS CITY';
+
   const title =
     overlay === 'victory'
-      ? 'CHRISTMAS CITY SAVED!'
+      ? level === 1
+        ? 'METRIC LAB CLEARED!'
+        : 'CHRISTMAS CITY SAVED!'
       : overlay === 'defeat'
-        ? 'CITY OVERRUN'
+        ? level === 1
+          ? 'LAB OVERRUN'
+          : 'CITY OVERRUN'
         : 'GAME PAUSED';
 
   const topEyebrow =
     overlay === 'victory'
-      ? 'VICTORY • CHRISTMAS CITY'
+      ? `VICTORY • ${areaLabel}`
       : overlay === 'defeat'
-        ? 'DEFEAT • CHRISTMAS CITY'
-        : 'MISSION PAUSED • CHRISTMAS CITY';
+        ? `DEFEAT • ${areaLabel}`
+        : `MISSION PAUSED • ${areaLabel}`;
 
   return (
     <div
@@ -788,6 +798,13 @@ export function HoloPauseOverlay({
                       ? heroData.windupStatus
                       : 'STANCE: READY • HOVER AN OPTION'}
                   </div>
+                ) : level === 1 ? (
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] font-orbitron font-bold tracking-[0.08em] tabular-nums mt-1">
+                    <span style={{ color: heroData.accentBrightCss }}>
+                      SOCKS: {Math.min(hud.kills, hud.targetKills)} / {hud.targetKills}
+                    </span>
+                    <span className="text-[#34d399]">NEXT: CHRISTMAS CITY</span>
+                  </div>
                 ) : (
                   <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] font-orbitron font-bold tracking-[0.08em] tabular-nums mt-1">
                     <span className="text-[#fb923c]">
@@ -807,6 +824,36 @@ export function HoloPauseOverlay({
                 className="flex flex-col gap-3"
                 onMouseLeave={() => setStance('normal')}
               >
+                {overlay === 'victory' && level === 1 && onNextLevel && (
+                  <button
+                    id="btn-next-level"
+                    type="button"
+                    onMouseEnter={() => setStance('windup')}
+                    onClick={(e) =>
+                      fireAndExecute(
+                        e.currentTarget,
+                        'DEPLOYING TO LEVEL 2: CHRISTMAS CITY...',
+                        onNextLevel
+                      )
+                    }
+                    className="w-full px-5 py-3.5 flex items-center justify-between font-orbitron text-[13px] sm:text-[14px] font-bold tracking-[0.14em] text-[#e2f5ff] border-[1.5px] holo-clip-slant transition-all hover:-translate-x-2 hover:scale-[1.02] hover:text-white"
+                    style={{
+                      background: isAmber
+                        ? 'linear-gradient(90deg, rgba(245,158,11,0.34) 0%, rgba(120,40,28,0.68) 100%)'
+                        : 'linear-gradient(90deg, rgba(56,214,235,0.34) 0%, rgba(15,76,117,0.68) 100%)',
+                      borderColor: heroData.accentBrightCss,
+                    }}
+                  >
+                    <span>PLAY LEVEL 2</span>
+                    <span
+                      className="font-rajdhani text-[11.5px] font-bold tracking-[0.12em] opacity-85"
+                      style={{ color: heroData.accentBrightCss }}
+                    >
+                      CHRISTMAS CITY
+                    </span>
+                  </button>
+                )}
+
                 {overlay === 'paused' && (
                   <button
                     id="btn-resume"
@@ -857,14 +904,14 @@ export function HoloPauseOverlay({
                   type="button"
                   onMouseEnter={() => setStance('windup')}
                   onClick={(e) =>
-                    fireAndExecute(e.currentTarget, 'RESTARTING LEVEL 1...', onRestart)
+                    fireAndExecute(e.currentTarget, `RESTARTING LEVEL ${level}...`, onRestart)
                   }
                   className="group w-full px-5 py-3.5 flex items-center justify-between font-orbitron text-[13px] sm:text-[14px] font-bold tracking-[0.14em] text-[#e2f5ff] bg-[#081c30]/80 border-[1.5px] holo-clip-slant transition-all hover:-translate-x-2 hover:scale-[1.02] hover:border-[#fb7185] hover:bg-[#78142c]/80 hover:shadow-[0_0_24px_rgba(244,63,94,0.48)] hover:text-white"
                   style={{
                     borderColor: isAmber ? 'rgba(251,191,36,0.42)' : 'rgba(77,238,234,0.38)',
                   }}
                 >
-                  <span>RESTART LEVEL 1</span>
+                  <span>RESTART LEVEL {level}</span>
                   <span
                     className="font-rajdhani text-[11.5px] font-bold tracking-[0.12em] opacity-85 group-hover:text-[#fda4af]"
                     style={{ color: heroData.accentBrightCss }}

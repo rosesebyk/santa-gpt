@@ -22,33 +22,57 @@ export function createRadialTexture(innerColor: string, outerColor: string): THR
 }
 
 export function createSnowGroundTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(256, 256);
-  ctx.fillStyle = '#dce8f5';
-  ctx.fillRect(0, 0, 256, 256);
+  const [c, ctx] = makeCanvas(512, 512);
+  ctx.fillStyle = '#dde9f7';
+  ctx.fillRect(0, 0, 512, 512);
 
-  // Soft snow drifts
-  for (let i = 0; i < 42; i++) {
-    const x = Math.random() * 256;
-    const y = Math.random() * 256;
-    const r = 18 + Math.random() * 44;
-    const grad = ctx.createRadialGradient(x, y, 2, x, y, r);
-    const shade = Math.random() > 0.5 ? 'rgba(255,255,255,0.45)' : 'rgba(176,198,224,0.32)';
-    grad.addColorStop(0, shade);
-    grad.addColorStop(1, 'rgba(220,232,245,0)');
+  // Layered wind-swept snow drifts with cool moonlit troughs and bright ridges
+  for (let i = 0; i < 90; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const rx = 28 + Math.random() * 84;
+    const ry = 18 + Math.random() * 48;
+    const grad = ctx.createRadialGradient(x, y, 2, x, y, rx);
+    if (Math.random() > 0.45) {
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0.52)');
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    } else {
+      grad.addColorStop(0, 'rgba(155, 185, 222, 0.34)');
+      grad.addColorStop(1, 'rgba(155, 185, 222, 0)');
+    }
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.scale(1, ry / rx);
     ctx.fillStyle = grad;
     ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.arc(0, 0, rx, 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 
-  // Subtle crystalline glints
-  for (let i = 0; i < 180; i++) {
+  // Subtle fine granular powder variation
+  for (let i = 0; i < 1200; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
     ctx.fillStyle =
-      Math.random() > 0.35 ? 'rgba(255,255,255,0.85)' : 'rgba(148,185,222,0.5)';
-    ctx.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
+      Math.random() > 0.5
+        ? 'rgba(255, 255, 255, 0.35)'
+        : 'rgba(140, 172, 210, 0.18)';
+    ctx.fillRect(x, y, 2, 2);
+  }
+
+  // Crisp crystalline diamond glints catching moonlight
+  for (let i = 0; i < 420; i++) {
+    const x = Math.random() * 512;
+    const y = Math.random() * 512;
+    const s = Math.random() > 0.85 ? 2.5 : 1.5;
+    ctx.fillStyle =
+      Math.random() > 0.3 ? 'rgba(255, 255, 255, 0.95)' : 'rgba(186, 230, 253, 0.85)';
+    ctx.fillRect(x, y, s, s);
   }
 
   const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(16, 16);
@@ -56,40 +80,85 @@ export function createSnowGroundTexture(): THREE.CanvasTexture {
 }
 
 export function createCobbleRoadTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(256, 256);
-  ctx.fillStyle = '#253040';
-  ctx.fillRect(0, 0, 256, 256);
+  const [c, ctx] = makeCanvas(512, 512);
+  // Deep snowy-slate mortar bed
+  ctx.fillStyle = '#2c3a4f';
+  ctx.fillRect(0, 0, 512, 512);
 
-  const rows = 8;
-  const cols = 4;
-  const rh = 256 / rows;
-  const cw = 256 / cols;
+  // Subtle frosted snow base tucked into mortar joints
+  for (let i = 0; i < 450; i++) {
+    ctx.fillStyle = 'rgba(210, 228, 248, 0.16)';
+    ctx.fillRect(Math.random() * 512, Math.random() * 512, 6, 3);
+  }
+
+  const rows = 10;
+  const cols = 5;
+  const rh = 512 / rows;
+  const cw = 512 / cols;
 
   for (let r = 0; r < rows; r++) {
     const offset = r % 2 === 0 ? 0 : cw / 2;
     for (let col = -1; col <= cols; col++) {
-      const x = col * cw + offset + 3;
-      const y = r * rh + 3;
-      const lum = 56 + Math.floor(Math.random() * 22);
-      ctx.fillStyle = `rgb(${lum}, ${lum + 10}, ${lum + 22})`;
+      const jitterX = (Math.random() - 0.5) * 3;
+      const x = col * cw + offset + 5 + jitterX;
+      const y = r * rh + 5;
+      const w = cw - 10;
+      const h = rh - 10;
+
+      // Rich European granite tone variation (cool slate + subtle warm stone)
+      const baseLum = 78 + Math.floor(Math.random() * 34);
+      const warmShift = Math.random() > 0.65 ? 8 : 0;
+      const sr = baseLum + warmShift;
+      const sg = baseLum + 8 + Math.floor(warmShift * 0.4);
+      const sb = baseLum + 20;
+
+      // Dark bottom shadow rim inside mortar
+      ctx.fillStyle = 'rgba(12, 18, 30, 0.65)';
       ctx.beginPath();
-      ctx.roundRect(x, y, cw - 6, rh - 6, 5);
+      ctx.roundRect(x + 2, y + 3, w, h, 9);
       ctx.fill();
 
-      // Subtle snow dusting in edges
-      if (Math.random() > 0.62) {
-        ctx.fillStyle = 'rgba(220, 236, 252, 0.28)';
-        ctx.fillRect(x + 2, y + 1, cw - 10, 4);
+      // Beveled stone body gradient
+      const sgGrad = ctx.createLinearGradient(x, y, x, y + h);
+      sgGrad.addColorStop(0, `rgb(${Math.min(220, sr + 28)}, ${Math.min(225, sg + 28)}, ${Math.min(235, sb + 26)})`);
+      sgGrad.addColorStop(0.55, `rgb(${sr}, ${sg}, ${sb})`);
+      sgGrad.addColorStop(1, `rgb(${Math.max(20, sr - 22)}, ${Math.max(25, sg - 22)}, ${Math.max(30, sb - 18)})`);
+      ctx.fillStyle = sgGrad;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 9);
+      ctx.fill();
+
+      // Wet moonlit specular glint across stone crown
+      ctx.fillStyle = `rgba(225, 240, 255, ${0.08 + Math.random() * 0.14})`;
+      ctx.beginPath();
+      ctx.roundRect(x + 6, y + 4, w - 12, h * 0.34, 6);
+      ctx.fill();
+
+      // Subtle powdery snow rim clinging to stone edges
+      if (Math.random() > 0.5) {
+        ctx.fillStyle = 'rgba(232, 244, 255, 0.42)';
+        ctx.beginPath();
+        ctx.roundRect(x + 3, y + 1, w - 14, 5, 3);
+        ctx.fill();
       }
     }
   }
 
-  // Faint slushy frost lines along wheel tracks
-  ctx.fillStyle = 'rgba(210, 228, 248, 0.14)';
-  ctx.fillRect(0, 0, 18, 256);
-  ctx.fillRect(238, 0, 18, 256);
+  // Snow-dusted curbs along left & right edges of the street
+  const curbL = ctx.createLinearGradient(0, 0, 48, 0);
+  curbL.addColorStop(0, 'rgba(225, 238, 255, 0.58)');
+  curbL.addColorStop(1, 'rgba(225, 238, 255, 0)');
+  ctx.fillStyle = curbL;
+  ctx.fillRect(0, 0, 48, 512);
+
+  const curbR = ctx.createLinearGradient(512, 0, 464, 0);
+  curbR.addColorStop(0, 'rgba(225, 238, 255, 0.58)');
+  curbR.addColorStop(1, 'rgba(225, 238, 255, 0)');
+  ctx.fillStyle = curbR;
+  ctx.fillRect(464, 0, 48, 512);
 
   const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(1, 14);
@@ -97,33 +166,59 @@ export function createCobbleRoadTexture(): THREE.CanvasTexture {
 }
 
 export function createBrickFacadeTexture(baseHex: string, mortarHex: string): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(256, 256);
+  const [c, ctx] = makeCanvas(512, 512);
   ctx.fillStyle = mortarHex;
-  ctx.fillRect(0, 0, 256, 256);
+  ctx.fillRect(0, 0, 512, 512);
 
   const base = new THREE.Color(baseHex);
   const br = Math.round(base.r * 255);
   const bg = Math.round(base.g * 255);
   const bb = Math.round(base.b * 255);
 
-  const rows = 12;
+  const rows = 14;
   const cols = 6;
-  const rh = 256 / rows;
-  const cw = 256 / cols;
+  const rh = 512 / rows;
+  const cw = 512 / cols;
 
   for (let r = 0; r < rows; r++) {
     const offset = r % 2 === 0 ? 0 : cw / 2;
     for (let col = -1; col <= cols; col++) {
-      const jitter = Math.floor((Math.random() - 0.5) * 26);
-      ctx.fillStyle = `rgb(${Math.max(10, Math.min(245, br + jitter))}, ${Math.max(
-        10,
-        Math.min(245, bg + jitter)
-      )}, ${Math.max(10, Math.min(245, bb + jitter))})`;
-      ctx.fillRect(col * cw + offset + 2, r * rh + 2, cw - 4, rh - 4);
+      const x = col * cw + offset + 3;
+      const y = r * rh + 3;
+      const w = cw - 6;
+      const h = rh - 6;
+      const jitter = Math.floor((Math.random() - 0.5) * 34);
+      const redShift = Math.floor((Math.random() - 0.5) * 14);
+      const rr = Math.max(18, Math.min(245, br + jitter + redShift));
+      const rg = Math.max(18, Math.min(245, bg + jitter));
+      const rb = Math.max(18, Math.min(245, bb + jitter));
+
+      const grad = ctx.createLinearGradient(x, y, x, y + h);
+      grad.addColorStop(0, `rgb(${Math.min(250, rr + 14)}, ${Math.min(250, rg + 12)}, ${Math.min(250, rb + 10)})`);
+      grad.addColorStop(1, `rgb(${Math.max(10, rr - 18)}, ${Math.max(10, rg - 18)}, ${Math.max(10, rb - 16)})`);
+      ctx.fillStyle = grad;
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, 3);
+      ctx.fill();
+
+      // Subtle frost highlight along upper brick edge
+      if (Math.random() > 0.72) {
+        ctx.fillStyle = 'rgba(240, 248, 255, 0.18)';
+        ctx.fillRect(x + 2, y + 1, w - 4, 3);
+      }
     }
   }
 
+  // Soft vertical atmospheric grime/shading for realism
+  const vShade = ctx.createLinearGradient(0, 0, 0, 512);
+  vShade.addColorStop(0, 'rgba(255, 255, 255, 0.06)');
+  vShade.addColorStop(0.5, 'rgba(0, 0, 0, 0)');
+  vShade.addColorStop(1, 'rgba(0, 0, 0, 0.18)');
+  ctx.fillStyle = vShade;
+  ctx.fillRect(0, 0, 512, 512);
+
   const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   tex.repeat.set(2, 2);
@@ -131,16 +226,24 @@ export function createBrickFacadeTexture(baseHex: string, mortarHex: string): TH
 }
 
 export function createAwningTexture(stripeColor: string): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(128, 64);
+  const [c, ctx] = makeCanvas(256, 128);
   const stripes = 8;
-  const sw = 128 / stripes;
+  const sw = 256 / stripes;
   for (let i = 0; i < stripes; i++) {
     ctx.fillStyle = i % 2 === 0 ? stripeColor : '#f8fafc';
-    ctx.fillRect(i * sw, 0, sw, 64);
+    ctx.fillRect(i * sw, 0, sw, 128);
+    // Subtle fabric fold shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.08)';
+    ctx.fillRect(i * sw, 0, 3, 128);
   }
-  ctx.fillStyle = 'rgba(0,0,0,0.18)';
-  ctx.fillRect(0, 52, 128, 12);
+  const shade = ctx.createLinearGradient(0, 0, 0, 128);
+  shade.addColorStop(0, 'rgba(255,255,255,0.12)');
+  shade.addColorStop(0.8, 'rgba(0,0,0,0.15)');
+  shade.addColorStop(1, 'rgba(0,0,0,0.34)');
+  ctx.fillStyle = shade;
+  ctx.fillRect(0, 0, 256, 128);
   const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.ClampToEdgeWrapping;
   return tex;
@@ -151,112 +254,152 @@ export function createSockKnitTexture(
   stripeHex: string,
   accentHex: string
 ): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(128, 128);
+  const [c, ctx] = makeCanvas(256, 256);
   ctx.fillStyle = primaryHex;
-  ctx.fillRect(0, 0, 128, 128);
+  ctx.fillRect(0, 0, 256, 256);
 
   // Horizontal festive knitted stripes
   const bands: Array<[number, number, string]> = [
-    [16, 14, stripeHex],
-    [36, 8, accentHex],
-    [54, 16, stripeHex],
-    [76, 8, accentHex],
-    [94, 18, stripeHex],
+    [32, 28, stripeHex],
+    [72, 16, accentHex],
+    [108, 32, stripeHex],
+    [152, 16, accentHex],
+    [188, 36, stripeHex],
   ];
   for (const [y, h, col] of bands) {
     ctx.fillStyle = col;
-    ctx.fillRect(0, y, 128, h);
+    ctx.fillRect(0, y, 256, h);
   }
 
-  // Subtle knit stitch V pattern
-  ctx.strokeStyle = 'rgba(255,255,255,0.18)';
-  ctx.lineWidth = 1.5;
-  for (let y = 0; y < 128; y += 8) {
-    for (let x = 0; x < 128; x += 8) {
+  // Crisp knit stitch V pattern
+  ctx.strokeStyle = 'rgba(255,255,255,0.22)';
+  ctx.lineWidth = 2;
+  for (let y = 0; y < 256; y += 12) {
+    for (let x = 0; x < 256; x += 12) {
       ctx.beginPath();
       ctx.moveTo(x, y);
-      ctx.lineTo(x + 4, y + 6);
-      ctx.lineTo(x + 8, y);
+      ctx.lineTo(x + 6, y + 9);
+      ctx.lineTo(x + 12, y);
       ctx.stroke();
     }
   }
 
   const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
   tex.wrapS = THREE.RepeatWrapping;
   tex.wrapT = THREE.RepeatWrapping;
   return tex;
 }
 
 export function createBossChassisTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(256, 256);
-  ctx.fillStyle = '#243242';
-  ctx.fillRect(0, 0, 256, 256);
+  const [c, ctx] = makeCanvas(512, 512);
+  // Bright brushed stainless steel armor gradient so the boss reads clearly against the night sky
+  const metalGrad = ctx.createLinearGradient(0, 0, 512, 512);
+  metalGrad.addColorStop(0, '#c8d6e5');
+  metalGrad.addColorStop(0.38, '#9ab0c7');
+  metalGrad.addColorStop(0.7, '#7e95ad');
+  metalGrad.addColorStop(1, '#aebfce');
+  ctx.fillStyle = metalGrad;
+  ctx.fillRect(0, 0, 512, 512);
 
-  // Brushed horizontal metal grain
-  for (let y = 0; y < 256; y += 2) {
-    const a = 0.03 + Math.random() * 0.05;
-    ctx.fillStyle = Math.random() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(0,0,0,${a})`;
-    ctx.fillRect(0, y, 256, 1);
+  // Fine brushed horizontal grain
+  for (let y = 0; y < 512; y += 2) {
+    const a = 0.03 + Math.random() * 0.06;
+    ctx.fillStyle = Math.random() > 0.5 ? `rgba(255,255,255,${a})` : `rgba(15,23,42,${a})`;
+    ctx.fillRect(0, y, 512, 1);
   }
 
-  // Panel seams
-  ctx.strokeStyle = '#0f172a';
-  ctx.lineWidth = 4;
-  ctx.strokeRect(10, 10, 236, 236);
+  // Deep recessed armor panel seams with light bevel highlight
+  ctx.strokeStyle = '#334155';
+  ctx.lineWidth = 6;
+  ctx.strokeRect(18, 18, 476, 476);
   ctx.beginPath();
-  ctx.moveTo(10, 128);
-  ctx.lineTo(246, 128);
+  ctx.moveTo(18, 256);
+  ctx.lineTo(494, 256);
   ctx.stroke();
+
+  ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.moveTo(22, 260);
+  ctx.lineTo(490, 260);
+  ctx.stroke();
+
+  // Crimson racing / industrial caution accent band
+  ctx.fillStyle = '#be123c';
+  ctx.fillRect(20, 224, 472, 20);
+  ctx.fillStyle = '#fde68a';
+  ctx.font = 'bold 14px monospace';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText('CAUTION • SPIN CYCLE OVERDRIVE • MODEL X-9', 256, 234);
+
+  // Side cooling louver vents
+  for (const vx of [44, 392]) {
+    for (let i = 0; i < 6; i++) {
+      const vy = 292 + i * 20;
+      ctx.fillStyle = '#1e293b';
+      ctx.beginPath();
+      ctx.roundRect(vx, vy, 76, 10, 4);
+      ctx.fill();
+      ctx.fillStyle = '#cbd5e1';
+      ctx.fillRect(vx + 4, vy + 10, 68, 2);
+    }
+  }
 
   // Hazard stripe band along bottom
   ctx.save();
   ctx.beginPath();
-  ctx.rect(12, 224, 232, 20);
+  ctx.rect(20, 444, 472, 44);
   ctx.clip();
   ctx.fillStyle = '#f59e0b';
-  ctx.fillRect(12, 224, 232, 20);
-  ctx.fillStyle = '#111827';
-  for (let x = -20; x < 280; x += 28) {
+  ctx.fillRect(20, 444, 472, 44);
+  ctx.fillStyle = '#0f172a';
+  for (let x = -40; x < 560; x += 52) {
     ctx.beginPath();
-    ctx.moveTo(x, 244);
-    ctx.lineTo(x + 14, 244);
-    ctx.lineTo(x + 26, 224);
-    ctx.lineTo(x + 12, 224);
+    ctx.moveTo(x, 488);
+    ctx.lineTo(x + 26, 488);
+    ctx.lineTo(x + 48, 444);
+    ctx.lineTo(x + 22, 444);
     ctx.closePath();
     ctx.fill();
   }
   ctx.restore();
 
-  // Corner bolts
+  // Machined corner bolts
   const bolts: Array<[number, number]> = [
-    [22, 22],
-    [234, 22],
-    [22, 116],
-    [234, 116],
-    [22, 140],
-    [234, 140],
-    [22, 212],
-    [234, 212],
+    [40, 40],
+    [472, 40],
+    [40, 206],
+    [472, 206],
+    [40, 276],
+    [472, 276],
+    [40, 424],
+    [472, 424],
   ];
   for (const [bx, by] of bolts) {
-    ctx.fillStyle = '#64748b';
+    ctx.fillStyle = '#475569';
     ctx.beginPath();
-    ctx.arc(bx, by, 5, 0, Math.PI * 2);
+    ctx.arc(bx, by, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#e2e8f0';
+    ctx.beginPath();
+    ctx.arc(bx - 2, by - 2, 4, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#0f172a';
-    ctx.beginPath();
-    ctx.arc(bx + 1, by + 1, 2, 0, Math.PI * 2);
-    ctx.fill();
+    ctx.fillRect(bx - 5, by - 1, 10, 2);
   }
 
-  return new THREE.CanvasTexture(c);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 export function createBossDisplayTexture(): THREE.CanvasTexture {
   const [c, ctx] = makeCanvas(256, 64);
   ctx.fillStyle = '#090e17';
   ctx.fillRect(0, 0, 256, 64);
-  ctx.strokeStyle = '#334155';
+  ctx.strokeStyle = '#64748b';
   ctx.lineWidth = 4;
   ctx.strokeRect(2, 2, 252, 60);
 
@@ -272,45 +415,75 @@ export function createBossDisplayTexture(): THREE.CanvasTexture {
     ctx.fillStyle = i < 3 ? '#f43f5e' : '#f59e0b';
     ctx.fillRect(190 + i * 13, 18, 9, 28);
   }
-  return new THREE.CanvasTexture(c);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 export function createSkyDomeTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(512, 256);
-  const g = ctx.createLinearGradient(0, 0, 0, 256);
-  g.addColorStop(0, '#01030a');
-  g.addColorStop(0.45, '#030816');
-  g.addColorStop(0.8, '#061126');
-  g.addColorStop(1, '#0b1b36');
+  const [c, ctx] = makeCanvas(1024, 512);
+  // Luminous winter twilight sky — deep sapphire zenith melting into glowing arctic indigo horizon
+  const g = ctx.createLinearGradient(0, 0, 0, 512);
+  g.addColorStop(0, '#040a1e');
+  g.addColorStop(0.28, '#081736');
+  g.addColorStop(0.55, '#0f2854');
+  g.addColorStop(0.8, '#1a3a6b');
+  g.addColorStop(1, '#264a7d');
   ctx.fillStyle = g;
-  ctx.fillRect(0, 0, 512, 256);
+  ctx.fillRect(0, 0, 1024, 512);
 
-  // Subtle aurora veil against the midnight zenith
-  const aurora = ctx.createLinearGradient(60, 40, 420, 120);
-  aurora.addColorStop(0, 'rgba(56,189,165,0)');
-  aurora.addColorStop(0.3, 'rgba(56,189,165,0.12)');
-  aurora.addColorStop(0.65, 'rgba(40,120,210,0.09)');
-  aurora.addColorStop(1, 'rgba(56,189,165,0)');
+  // Soft Milky Way galactic dust ribbon sweeping diagonally
+  ctx.save();
+  ctx.translate(512, 165);
+  ctx.rotate(-0.18);
+  const mw = ctx.createLinearGradient(0, -55, 0, 55);
+  mw.addColorStop(0, 'rgba(130, 175, 255, 0)');
+  mw.addColorStop(0.5, 'rgba(145, 195, 255, 0.14)');
+  mw.addColorStop(1, 'rgba(130, 175, 255, 0)');
+  ctx.fillStyle = mw;
+  ctx.fillRect(-580, -55, 1160, 110);
+  ctx.restore();
+
+  // Warm city-horizon bounce along the lower band
+  const horizonGlow = ctx.createLinearGradient(0, 340, 0, 512);
+  horizonGlow.addColorStop(0, 'rgba(255, 190, 110, 0)');
+  horizonGlow.addColorStop(0.65, 'rgba(92, 148, 224, 0.2)');
+  horizonGlow.addColorStop(1, 'rgba(255, 195, 125, 0.18)');
+  ctx.fillStyle = horizonGlow;
+  ctx.fillRect(0, 340, 1024, 172);
+
+  // Soft painted northern lights veil blending into animated GLSL ribbons
+  const aurora = ctx.createLinearGradient(80, 75, 920, 220);
+  aurora.addColorStop(0, 'rgba(45, 212, 191, 0)');
+  aurora.addColorStop(0.28, 'rgba(45, 212, 191, 0.18)');
+  aurora.addColorStop(0.58, 'rgba(56, 189, 248, 0.16)');
+  aurora.addColorStop(0.8, 'rgba(129, 140, 248, 0.12)');
+  aurora.addColorStop(1, 'rgba(45, 212, 191, 0)');
   ctx.fillStyle = aurora;
   ctx.beginPath();
-  ctx.moveTo(0, 95);
-  ctx.bezierCurveTo(130, 35, 320, 145, 512, 60);
-  ctx.lineTo(512, 118);
-  ctx.bezierCurveTo(320, 195, 130, 88, 0, 135);
+  ctx.moveTo(0, 180);
+  ctx.bezierCurveTo(260, 65, 640, 275, 1024, 115);
+  ctx.lineTo(1024, 225);
+  ctx.bezierCurveTo(640, 360, 260, 170, 0, 255);
   ctx.closePath();
   ctx.fill();
 
-  // Crisp twinkling midnight stars
-  for (let i = 0; i < 320; i++) {
-    const x = Math.random() * 512;
-    const y = Math.random() * 175;
-    const s = Math.random() > 0.88 ? 2 : 1;
+  // Varied twinkling stars (cool blue, crisp white, warm gold tints)
+  const starCols = ['255,255,255', '210,234,255', '255,244,214', '186,230,253'];
+  for (let i = 0; i < 650; i++) {
+    const x = Math.random() * 1024;
+    const y = Math.random() * 340;
+    const r = Math.random();
+    const s = r > 0.94 ? 2.6 : r > 0.78 ? 1.8 : 1.1;
     const a = 0.45 + Math.random() * 0.55;
-    ctx.fillStyle = `rgba(235, 246, 255, ${a})`;
+    const col = starCols[Math.floor(Math.random() * starCols.length)];
+    ctx.fillStyle = `rgba(${col}, ${a})`;
     ctx.fillRect(x, y, s, s);
   }
 
-  return new THREE.CanvasTexture(c);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
 }
 
 export function createHammerRuneTexture(): THREE.CanvasTexture {
@@ -439,22 +612,22 @@ export function createBrickBumpTexture(): THREE.CanvasTexture {
 }
 
 export function createCobbleBumpTexture(): THREE.CanvasTexture {
-  const [c, ctx] = makeCanvas(256, 256);
-  ctx.fillStyle = '#202020';
-  ctx.fillRect(0, 0, 256, 256);
+  const [c, ctx] = makeCanvas(512, 512);
+  ctx.fillStyle = '#181818';
+  ctx.fillRect(0, 0, 512, 512);
 
-  const rows = 8;
-  const cols = 4;
-  const rh = 256 / rows;
-  const cw = 256 / cols;
+  const rows = 10;
+  const cols = 5;
+  const rh = 512 / rows;
+  const cw = 512 / cols;
 
   for (let r = 0; r < rows; r++) {
     const offset = r % 2 === 0 ? 0 : cw / 2;
     for (let col = -1; col <= cols; col++) {
-      const lum = 180 + Math.floor(Math.random() * 55);
+      const lum = 185 + Math.floor(Math.random() * 60);
       ctx.fillStyle = `rgb(${lum},${lum},${lum})`;
       ctx.beginPath();
-      ctx.roundRect(col * cw + offset + 3, r * rh + 3, cw - 6, rh - 6, 6);
+      ctx.roundRect(col * cw + offset + 5, r * rh + 5, cw - 10, rh - 10, 9);
       ctx.fill();
     }
   }
