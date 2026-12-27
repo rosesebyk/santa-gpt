@@ -90,9 +90,8 @@ export function MainMenuScreen({ onStart }: MainMenuScreenProps) {
     >
       <ResilientImage
         src={toFullResUrl(MENU_BG_URL)}
-        fallbackSrc={MENU_BG_URL}
-        alt="Snowy European Christmas town at night"
-        fallbackTitle="Christmas City at Night"
+        fallbackSrc="/assets/comic/page-6.jpg"
+        alt="Thoran and Irumbu Man soaring over a snowy winter town"
         className="absolute inset-0 w-full h-full object-cover object-center"
       />
 
@@ -145,7 +144,7 @@ export function MainMenuScreen({ onStart }: MainMenuScreenProps) {
 
       <footer className="relative z-20 text-center pb-gutter-md px-gutter-md">
         <span className="text-label-sm text-dark-on-surface-variant">
-          CHAPTER I: CHRISTMAS CITY • GRAPHIC NOVEL PROLOGUE
+          GRAPHIC NOVEL PROLOGUE • METRIC LAB &amp; CHRISTMAS CITY
         </span>
       </footer>
     </section>
